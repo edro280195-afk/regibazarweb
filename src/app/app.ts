@@ -93,7 +93,18 @@ export class App implements OnInit {
   private createMagicHeart(x: number, y: number) {
     const heart = document.createElement('div');
     heart.className = 'magic-heart';
-    heart.innerText = this.emojis[Math.floor(Math.random() * this.emojis.length)];
+
+    if (this.router.url.startsWith('/pedido/')) {
+      const shapes = [
+        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 1.5L14.6 9.4L22.5 12L14.6 14.6L12 22.5L9.4 14.6L1.5 12L9.4 9.4Z" fill="#ffd452"/></svg>',
+        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ff5fa2" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M3.34 7l17.32 10M20.66 7L3.34 17"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>',
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="#ff4d94"><path d="M12 20.5S4 15.2 4 9.3A4.7 4.7 0 0 1 12 6a4.7 4.7 0 0 1 8 3.3c0 5.9-8 11.2-8 11.2Z"/></svg>',
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 1.5L14.6 9.4L22.5 12L14.6 14.6L12 22.5L9.4 14.6L1.5 12L9.4 9.4Z" fill="#c084fc"/></svg>'
+      ];
+      heart.innerHTML = shapes[Math.floor(Math.random() * shapes.length)];
+    } else {
+      heart.innerText = this.emojis[Math.floor(Math.random() * this.emojis.length)];
+    }
 
     heart.style.left = `${x}px`;
     heart.style.top = `${y}px`;
