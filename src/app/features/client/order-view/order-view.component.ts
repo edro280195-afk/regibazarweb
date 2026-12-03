@@ -97,10 +97,10 @@ interface TimelineStep {
               Feliz Navidad
             </div>
             <h2 class="font-headings text-[23px] leading-tight text-[#581845] mb-1.5">
-              ¡Tienes un regalo de <em class="not-italic text-[#ec3b87]">Regi Bazar</em>!
+              ¡Tienes un pedido de <em class="not-italic text-[#ec3b87]">Regi Bazar</em>!
             </h2>
             <p class="text-[12.5px] font-semibold text-[#9e5c85] mb-3.5 leading-snug">
-              Desata el moño satinado para descubrir el detalle de tu pedido navideño.
+              Toca para descubrir el detalle de tu pedido navideño.
             </p>
 
             @if (order(); as giftOrd) {
@@ -120,7 +120,7 @@ interface TimelineStep {
               (click)="$event.stopPropagation(); openBox()"
             >
               <span [innerHTML]="icon('sparkleCream')"></span>
-              <span>Desatar moño y abrir</span>
+              <span>Abrir mi pedido</span>
             </button>
             <p class="mt-2.5 text-[10.5px] font-bold text-[#9e5c85]/90">
               Toca la cajita para abrir · Confirma pedidos pendientes
