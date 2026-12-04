@@ -70,7 +70,7 @@ const rejected = (
   );
 
 const waiting = (
-  category: 'en_proceso' | 'pendiente' | 'mediacion',
+  category: 'en_proceso' | 'pendiente' | 'contracargo' | 'mediacion',
   clientDescription: string,
   technicalDescription: string,
   clientAction: string,
@@ -541,6 +541,7 @@ const DETAIL_GUIDANCE: Readonly<Record<string, GuidanceDetails>> = {
     true
   ),
   pending: waiting(
+    'mediacion',
     'El pago se encuentra en mediación o disputa.',
     'Pago bajo proceso de mediación.',
     'Espera la resolución del caso.',
