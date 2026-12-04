@@ -576,8 +576,8 @@ export class ApiService {
         payerEmail?: string;
         cardholderName?: string;
         deviceSessionId?: string;
-    }): Observable<{ status: string; statusDetail: string; amount: number; message: string; paymentId?: number }> {
-        return this.http.post<{ status: string; statusDetail: string; amount: number; message: string; paymentId?: number }>(
+    }): Observable<{ status: string; statusDetail?: string | null; amount: number; message: string; paymentId?: number }> {
+        return this.http.post<{ status: string; statusDetail?: string | null; amount: number; message: string; paymentId?: number }>(
             `${this.base}/pedido/${accessToken}/payment/card`, body);
     }
 

@@ -17,6 +17,8 @@ import { ApiService } from '../../../core/services/api.service';
 import { SignalRService } from '../../../core/services/signalr.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { PushNotificationService } from '../../../core/services/push-notification.service';
+import { interpretMercadoPagoPayment } from '../../../core/utils/mercadopago-payment.util';
+import type { MercadoPagoPaymentInterpretation } from '../../../core/utils/mercadopago-payment.util';
 import { environment } from '../../../../environments/environment';
 import {
   PINK_XMAS_ICONS,
@@ -928,6 +930,9 @@ interface TimelineStep {
                                 <span [innerHTML]="icon('checkWreath')"></span>
                                 <span class="font-extrabold text-[#0f6b56] text-[15px]">Pago recibido</span>
                               </div>
+                              <p class="text-xs text-[#7d3363] font-semibold leading-relaxed mb-3">
+                                {{ mpResult()?.clientDescription }}
+                              </p>
                               <div class="space-y-2 text-[13px]">
                                 <div class="flex justify-between">
                                   <span class="text-[#9e5c85] font-semibold">Monto</span>
@@ -961,28 +966,43 @@ interface TimelineStep {
                               </a>
                             </div>
                           </div>
-                        } @else if (mpResult()?.status === 'in_process' || mpResult()?.status === 'pending') {
-                          <div class="rb-fade-up text-center space-y-3 py-2">
+                        } @else if (mpResult()?.requiresWait) {
+                          <div class="rb-fade-up text-center space-y-3 py-2" role="status" aria-live="polite">
                             <div class="flex justify-center" [innerHTML]="icon('hourglassLg')"></div>
-                            <p class="font-extrabold text-[#9a5804] text-base">Pago en revisión</p>
-                            <p class="text-xs text-[#7d3363] font-semibold">{{ mpResult()?.message || 'Mercado Pago está verificando tu operación.' }}</p>
+                            <p class="font-extrabold text-[#9a5804] text-base">Resultado pendiente de confirmación</p>
+                            <p class="text-xs text-[#7d3363] font-semibold leading-relaxed">{{ mpResult()?.clientDescription }}</p>
                             <div class="bg-white/80 rounded-2xl p-4 border border-[#ffe39b] space-y-3">
                               <p class="text-xs text-[#7d3363] font-semibold leading-relaxed">
-                                Te avisamos en cuanto se apruebe tu pago.
+                                {{ mpResult()?.clientAction }}
                               </p>
                               <a [href]="messengerUrl" target="_blank" rel="noopener" class="rb-btn-messenger">
                                 <span [innerHTML]="icon('messenger')"></span>
-                                <span>Escribir a Regi Bazar</span>
+                                <span>Consultar con Regi Bazar</span>
                               </a>
                             </div>
                           </div>
                         } @else if (mpResult()) {
-                          <div class="text-center py-4 space-y-3">
+                          <div class="text-center py-4 space-y-3" role="alert" aria-live="assertive">
                             <div class="flex justify-center" [innerHTML]="icon('bellAlertLg')"></div>
-                            <p class="font-extrabold text-[#b81962] text-sm">{{ mpResult()?.message }}</p>
-                            <button type="button" class="rb-btn-xmas rb-btn-xmas-sm" (click)="retryCardPayment()">
-                              Intentar de nuevo
-                            </button>
+                            <p class="font-extrabold text-[#b81962] text-sm leading-relaxed">{{ mpResult()?.clientDescription }}</p>
+                            <p class="text-xs text-[#7d3363] font-semibold leading-relaxed">{{ mpResult()?.clientAction }}</p>
+                            <div class="flex flex-col gap-2 pt-1">
+                              @if (mpResult()?.canRetryCard) {
+                                <button type="button" class="rb-btn-xmas rb-btn-xmas-sm min-h-12" (click)="retryCardPayment()">
+                                  Volver al formulario de tarjeta
+                                </button>
+                              }
+                              @if (mpResult()?.canChangePaymentMethod) {
+                                <button type="button" class="rb-btn-messenger min-h-12" (click)="setPaymentTab('transfer')">
+                                  Elegir otro medio de pago
+                                </button>
+                              }
+                              @if (!mpResult()?.canRetryCard && !mpResult()?.canChangePaymentMethod) {
+                                <a [href]="messengerUrl" target="_blank" rel="noopener" class="rb-btn-messenger min-h-12">
+                                  Consultar con Regi Bazar
+                                </a>
+                              }
+                            </div>
                           </div>
                         } @else if (mpProcessing()) {
                           <div class="flex flex-col items-center py-6 gap-3">
@@ -1383,7 +1403,7 @@ export class OrderViewComponent implements OnInit, OnDestroy, AfterViewInit {
   mpSdkLoaded = signal(false);
   mpProcessing = signal(false);
   mpFetching = signal(false);
-  mpResult = signal<{ status: string; message: string } | null>(null);
+  mpResult = signal<MercadoPagoPaymentInterpretation | null>(null);
   mpReceipt = signal<{ amount: number; date: Date; ref: string } | null>(null);
   private mp: any = null;
   private cardFormInstance: any = null;
@@ -2396,9 +2416,17 @@ export class OrderViewComponent implements OnInit, OnDestroy, AfterViewInit {
       .subscribe({
         next: (result) => {
           this.mpProcessing.set(false);
-          this.mpResult.set({ status: result.status, message: result.message });
+          const interpretation = interpretMercadoPagoPayment(result.status, result.statusDetail);
+          this.mpResult.set(interpretation);
+          console.info('[MP] Resultado del pago:', {
+            status: interpretation.status,
+            statusDetail: interpretation.code,
+            category: interpretation.category,
+            technicalDescription: interpretation.technicalDescription,
+            merchantAction: interpretation.merchantAction
+          });
 
-          if (result.status === 'approved') {
+          if (interpretation.status === 'approved') {
             this.mpReceipt.set({
               amount: result.amount,
               date: new Date(),
@@ -2410,17 +2438,48 @@ export class OrderViewComponent implements OnInit, OnDestroy, AfterViewInit {
           }
           this.unmountCardForm();
         },
-        error: (err) => {
+        error: (err: unknown) => {
           this.mpProcessing.set(false);
-          const msg = err?.error?.message || err?.message || `Error ${err?.status ?? ''}`;
           console.error('[MP] Error en pago con tarjeta:', err);
-          this.mpResult.set({
-            status: 'error',
-            message: msg || 'Error al procesar el pago. Intenta de nuevo.'
-          });
+          this.mpResult.set(this.interpretCardPaymentError(err));
           this.unmountCardForm();
         }
       });
+  }
+
+  private interpretCardPaymentError(error: unknown): MercadoPagoPaymentInterpretation {
+    const errorRecord = this.toRecord(error);
+    const responseBody = this.toRecord(errorRecord?.['error']) ?? errorRecord;
+    const status = this.readString(responseBody?.['status']);
+    const statusDetail =
+      this.readString(responseBody?.['statusDetail']) ??
+      this.readString(responseBody?.['status_detail']);
+
+    if (status || statusDetail) {
+      return interpretMercadoPagoPayment(status, statusDetail);
+    }
+
+    const fallback = interpretMercadoPagoPayment('error', null);
+    return {
+      ...fallback,
+      status: 'error',
+      clientDescription: 'No pudimos confirmar el resultado del pago.',
+      clientAction: 'Antes de volver a intentarlo, verifica si hubo un cargo. Si el problema continúa, consulta con Regi Bazar.',
+      technicalDescription: 'No se recibió una respuesta interpretable para el intento de pago.',
+      merchantAction: 'Consultar el estado del pago antes de crear otro intento.',
+      canRetryCard: false,
+      canChangePaymentMethod: false
+    };
+  }
+
+  private toRecord(value: unknown): Record<string, unknown> | null {
+    return typeof value === 'object' && value !== null
+      ? value as Record<string, unknown>
+      : null;
+  }
+
+  private readString(value: unknown): string | null {
+    return typeof value === 'string' && value.trim() ? value.trim() : null;
   }
 
   retryCardPayment(): void {
