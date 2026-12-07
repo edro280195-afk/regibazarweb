@@ -5,25 +5,37 @@ import { Router, ActivatedRoute } from '@angular/router';
 import { GoogleMap, MapMarker, MapPolyline } from '@angular/google-maps';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../../../../core/services/api.service';
+import { ColoniaService } from '../../../../core/services/colonia.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { RouteOptimizerPreferenceService } from '../../../../core/services/route-optimizer-preference.service';
 import { OrderSummaryDto, OrderConsolidationDto, ConsolidationOwnerSummaryDto, AvailableTandaDto, PreviewRouteResponse, PreviewStopDto, RouteDto, RouteDeliveryDto, RoutePackagesRequiredDto } from '../../../../core/models';
 import { getEffectiveDeliveryAddress } from '../../../../core/utils/address.util';
+import { getRepeatedLocalities, sweepRouteByLocality } from './route-sweep.util';
 import { AddressEditorV2Component } from '../../clients/address-editor-v2/address-editor-v2.component';
 import { Subject, Subscription, forkJoin } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
 
 type StopKey = string; // "order:42" | "tanda:guid"
 type MobileView = 'list' | 'map' | 'route';
+type OrderAgeFilter = 'all' | 'last15' | 'days16to30' | 'over30' | 'unknown';
+
+interface SecondSweepAudit {
+    localities: string[];
+    distanceBeforeMeters: number;
+    distanceAfterMeters: number;
+}
 
 interface CandidateRow {
     key: StopKey;
     kind: 'Order' | 'Tanda';
     rawId: number | string;
+    createdAt?: string | null;
+    ageDays?: number | null;
     clientId?: number;
     clientName: string;
     address?: string;
     clientAddress?: string;
+    addressNeedsReview?: boolean;
     latitude?: number | null;
     longitude?: number | null;
     deliveryInstructions?: string;
@@ -162,14 +174,20 @@ declare const google: any;
                     <div class="flex items-start gap-3 sm:gap-4">
                         <span class="text-2xl sm:text-3xl">📐</span>
                         <div class="flex-1 min-w-0">
-                            <h3 class="font-black text-amber-900 mb-1 text-sm sm:text-base">Ruta calculada en modo aproximado</h3>
+                            <h3 class="font-black text-amber-900 mb-1 text-sm sm:text-base">
+                                {{ secondSweepAudit() ? 'Orden ajustado por colonia' : 'Ruta calculada en modo aproximado' }}
+                            </h3>
                             <p class="text-xs sm:text-sm text-amber-700">
-                                @if (preview()?.optimizerMessage) {
+                                @if (secondSweepAudit()) {
+                                    El segundo barrido agrupó colonias por cercanía geográfica. La distancia es en línea recta y el tiempo usa una velocidad fija de 25 km/h; confirma el recorrido en el mapa.
+                                } @else if (preview()?.optimizerMessage) {
                                     {{ preview()?.optimizerMessage }}
                                 } @else {
                                     El motor local estima distancias en línea recta, no por calles reales.
                                 }
-                                Revisa el orden antes de guardar. Puedes apagar ORS con el switch de arriba para volver al modo local.
+                                @if (!secondSweepAudit()) {
+                                    Revisa el orden antes de guardar. Puedes apagar ORS con el switch de arriba para volver al modo local.
+                                }
                             </p>
                         </div>
                     </div>
@@ -199,6 +217,27 @@ declare const google: any;
                                 {{ geocodingNow() ? 'Geocodificando...' : '🪄 Geocodificar automático' }}
                             </button>
                         </div>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (selectedAddressReview().length > 0) {
+            <div class="max-w-[1600px] mx-auto mb-4">
+                <div class="rounded-3xl border-2 border-violet-200 bg-violet-50 p-4 shadow-sm sm:p-5">
+                    <h3 class="mb-1 text-sm font-black text-violet-900 sm:text-base">
+                        Revisar ubicación de {{ selectedAddressReview().length }} {{ selectedAddressReview().length === 1 ? 'pedido' : 'pedidos' }}
+                    </h3>
+                    <p class="mb-2 text-xs leading-relaxed text-violet-700 sm:text-sm">
+                        Usan una dirección alterna. Confirma que el pin del mapa corresponda a esa dirección antes de guardar.
+                    </p>
+                    <div class="flex flex-wrap gap-1.5">
+                        @for (row of selectedAddressReview(); track row.key) {
+                            <button type="button" (click)="focusOnCandidate(row)"
+                                    class="min-h-10 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-violet-700 shadow-sm">
+                                📍 {{ row.clientName }}
+                            </button>
+                        }
                     </div>
                 </div>
             </div>
@@ -238,7 +277,7 @@ declare const google: any;
                     <h2 class="text-base font-black text-pink-900 mb-3">Pendientes</h2>
                     <input type="text" [(ngModel)]="searchTerm" (ngModelChange)="onSearchChange()"
                            placeholder="🔍 Buscar..."
-                           class="w-full px-3 py-2.5 rounded-2xl border-2 border-pink-100 bg-pink-50/30 text-sm font-medium text-pink-900 placeholder-pink-300 focus:outline-none focus:border-pink-300 focus:bg-white transition-all">
+                           class="w-full px-3 py-2.5 rounded-2xl border-2 border-pink-100 bg-pink-50/30 text-base sm:text-sm font-medium text-pink-900 placeholder-pink-300 focus:outline-none focus:border-pink-300 focus:bg-white transition-all">
                     <div class="flex gap-1.5 mt-3">
                         <button (click)="filterMode.set('all')"
                                 [class.bg-pink-500]="filterMode() === 'all'" [class.text-white]="filterMode() === 'all'"
@@ -257,6 +296,44 @@ declare const google: any;
                                 [class.bg-fuchsia-50]="filterMode() !== 'tandas'" [class.text-fuchsia-600]="filterMode() !== 'tandas'"
                                 class="flex-1 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all">
                             Tandas ({{ tandasCount() }})
+                        </button>
+                    </div>
+                    <p class="mt-3 text-[10px] font-black uppercase tracking-widest text-pink-400">Fecha de creación</p>
+                    <div class="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-5" aria-label="Filtrar pedidos por antigüedad">
+                        <button type="button" [attr.aria-pressed]="ageFilter() === 'all'"
+                                (click)="ageFilter.set('all')"
+                                [class.bg-rose-500]="ageFilter() === 'all'" [class.text-white]="ageFilter() === 'all'"
+                                [class.bg-rose-50]="ageFilter() !== 'all'" [class.text-rose-700]="ageFilter() !== 'all'"
+                                class="min-h-11 rounded-xl px-2 py-2 text-[10px] font-black leading-tight transition-colors">
+                            Todas las fechas · {{ ageCounts().all }}
+                        </button>
+                        <button type="button" [attr.aria-pressed]="ageFilter() === 'last15'"
+                                (click)="ageFilter.set('last15')"
+                                [class.bg-rose-500]="ageFilter() === 'last15'" [class.text-white]="ageFilter() === 'last15'"
+                                [class.bg-rose-50]="ageFilter() !== 'last15'" [class.text-rose-700]="ageFilter() !== 'last15'"
+                                class="min-h-11 rounded-xl px-2 py-2 text-[10px] font-black leading-tight transition-colors">
+                            0–15 días · {{ ageCounts().last15 }}
+                        </button>
+                        <button type="button" [attr.aria-pressed]="ageFilter() === 'days16to30'"
+                                (click)="ageFilter.set('days16to30')"
+                                [class.bg-rose-500]="ageFilter() === 'days16to30'" [class.text-white]="ageFilter() === 'days16to30'"
+                                [class.bg-rose-50]="ageFilter() !== 'days16to30'" [class.text-rose-700]="ageFilter() !== 'days16to30'"
+                                class="min-h-11 rounded-xl px-2 py-2 text-[10px] font-black leading-tight transition-colors">
+                            16–30 días · {{ ageCounts().days16to30 }}
+                        </button>
+                        <button type="button" [attr.aria-pressed]="ageFilter() === 'over30'"
+                                (click)="ageFilter.set('over30')"
+                                [class.bg-rose-500]="ageFilter() === 'over30'" [class.text-white]="ageFilter() === 'over30'"
+                                [class.bg-rose-50]="ageFilter() !== 'over30'" [class.text-rose-700]="ageFilter() !== 'over30'"
+                                class="min-h-11 rounded-xl px-2 py-2 text-[10px] font-black leading-tight transition-colors">
+                            Más de 30 · {{ ageCounts().over30 }}
+                        </button>
+                        <button type="button" [attr.aria-pressed]="ageFilter() === 'unknown'"
+                                (click)="ageFilter.set('unknown')"
+                                [class.bg-amber-500]="ageFilter() === 'unknown'" [class.text-white]="ageFilter() === 'unknown'"
+                                [class.bg-amber-50]="ageFilter() !== 'unknown'" [class.text-amber-700]="ageFilter() !== 'unknown'"
+                                class="min-h-11 rounded-xl px-2 py-2 text-[10px] font-black leading-tight transition-colors">
+                            Sin fecha · {{ ageCounts().unknown }}
                         </button>
                     </div>
                     <div class="flex items-center justify-between mt-2 text-[11px] font-bold">
@@ -297,9 +374,22 @@ declare const google: any;
                                     @if (!row.hasCoords) {
                                         <span class="px-1 py-0.5 bg-amber-100 text-amber-700 text-[9px] font-black rounded uppercase">Sin dir</span>
                                     }
+                                    @if (row.addressNeedsReview) {
+                                        <span class="px-1 py-0.5 bg-violet-100 text-violet-700 text-[9px] font-black rounded uppercase" title="Confirma que el pin corresponda a la dirección alterna">Revisar pin</span>
+                                    }
                                 </div>
                                 @if (row.address) {
                                     <p class="text-[10px] text-pink-400 truncate">📍 {{ row.address }}</p>
+                                }
+                                @if (row.createdAt) {
+                                    <p class="text-[10px] font-semibold text-violet-600 truncate">
+                                        📅 {{ row.consolidationId ? 'Pedido más antiguo:' : 'Creado:' }}
+                                        {{ row.createdAt | date:'d MMM yyyy' }} · {{ formatOrderAge(row) }}
+                                    </p>
+                                } @else {
+                                    <p class="text-[10px] font-semibold text-amber-600 truncate">
+                                        📅 {{ row.kind === 'Tanda' ? 'La tanda no tiene fecha de pedido' : 'Sin fecha de creación' }}
+                                    </p>
                                 }
                                 @if (row.consolidationId) {
                                     @for (owner of row.owners ?? []; track owner.ownerClientId) {
@@ -428,6 +518,7 @@ declare const google: any;
                         <p class="text-[10px] text-pink-400">
                             @if (loadingPreview()) { Calculando... }
                             @else if ((preview()?.stops?.length ?? 0) === 0 && lockedStops().length === 0) { Selecciona para previsualizar }
+                            @else if (secondSweepAudit()) { Orden revisado por colonia }
                             @else { Orden calculado automático }
                         </p>
                     </div>
@@ -435,6 +526,48 @@ declare const google: any;
                         <div class="w-5 h-5 border-4 border-pink-100 border-t-pink-500 rounded-full animate-spin shrink-0"></div>
                     }
                 </div>
+
+                @if ((preview()?.stops?.length ?? 0) > 0 && !loadingPreview()) {
+                    <div class="border-b border-violet-100 bg-violet-50/70 p-3">
+                        @if (secondSweepAudit(); as audit) {
+                            <p class="text-[11px] font-black text-violet-900">Segundo barrido aplicado</p>
+                            <p class="mt-0.5 text-[10px] leading-relaxed text-violet-700">
+                                Colonias agrupadas: {{ audit.localities.join(', ') }}.
+                                Distancia geográfica estimada: {{ formatDistance(audit.distanceBeforeMeters) }} → {{ formatDistance(audit.distanceAfterMeters) }}.
+                            </p>
+                            @if (unclassifiedStops() > 0) {
+                                <p class="mt-1 text-[10px] font-bold text-amber-700">{{ unclassifiedStops() }} paradas sin colonia identificada; confirma esas direcciones en el mapa.</p>
+                            }
+                            <p class="mt-1 text-[10px] text-violet-600">El mapa muestra el orden ajustado; el cálculo en línea recta es aproximado.</p>
+                            <button type="button" (click)="restoreOriginalSweepOrder()"
+                                    class="mt-2 min-h-10 rounded-xl border border-violet-200 bg-white px-3 py-2 text-[10px] font-black text-violet-700 active:scale-[.98]">
+                                Deshacer segundo barrido
+                            </button>
+                        } @else if (repeatedLocalities().length > 0) {
+                            <p class="text-[11px] font-black text-violet-900">Revisión por colonia</p>
+                            <p class="mt-0.5 text-[10px] leading-relaxed text-violet-700">
+                                {{ repeatedLocalities().length }} colonias reaparecen separadas en la ruta: {{ repeatedLocalities().join(', ') }}.
+                            </p>
+                            @if (unclassifiedStops() > 0) {
+                                <p class="mt-1 text-[10px] font-bold text-amber-700">{{ unclassifiedStops() }} paradas no se asociaron con una colonia conocida; revisa sus pines.</p>
+                            }
+                            <button type="button" (click)="runSecondSweep()"
+                                    class="mt-2 min-h-11 w-full rounded-xl bg-violet-500 px-3 py-2 text-[11px] font-black text-white shadow-sm active:scale-[.98]">
+                                ✨ Agrupar y revisar paradas
+                            </button>
+                        } @else {
+                            @if (unclassifiedStops() > 0) {
+                                <p class="text-[10px] font-bold leading-relaxed text-amber-700">
+                                    {{ unclassifiedStops() }} paradas no se asociaron con una colonia conocida. Revisa sus direcciones y pines antes de guardar.
+                                </p>
+                            } @else {
+                                <p class="text-[10px] font-bold leading-relaxed text-violet-700">
+                                    ✨ Segundo barrido: las colonias conocidas ya están consecutivas.
+                                </p>
+                            }
+                        }
+                    </div>
+                }
 
                 <div class="flex-1 overflow-y-auto p-2 max-h-[65vh]">
 
@@ -602,10 +735,13 @@ declare const google: any;
 })
 export class RouteBuilderComponent implements OnInit, OnDestroy {
     private api = inject(ApiService);
+    private coloniaService = inject(ColoniaService);
     private toast = inject(ToastService);
     private router = inject(Router);
     private route = inject(ActivatedRoute);
     private optimizerPreference = inject(RouteOptimizerPreferenceService);
+    private readonly ageReferenceTime = Date.now();
+    private originalPreviewBeforeSweep: PreviewRouteResponse | null = null;
 
     @ViewChild(GoogleMap) googleMap?: GoogleMap;
 
@@ -625,10 +761,12 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
     searchTerm = '';
     searchSignal = signal('');
     filterMode = signal<'all' | 'no-coords' | 'tandas'>('all');
+    ageFilter = signal<OrderAgeFilter>('all');
     mobileView = signal<MobileView>('list');
 
     preview = signal<PreviewRouteResponse | null>(null);
     loadingPreview = signal(false);
+    secondSweepAudit = signal<SecondSweepAudit | null>(null);
     saving = signal(false);
     useRoadOptimizer = this.optimizerPreference.useRoadOptimizer;
     geocodingNow = signal(false);
@@ -736,10 +874,13 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
                 key: `order:${o.id}`,
                 kind: 'Order' as const,
                 rawId: o.id,
+                createdAt: o.createdAt,
+                ageDays: this.getAgeDays(o.createdAt),
                 clientId: o.clientId,
                 clientName: o.clientName,
                 address: getEffectiveDeliveryAddress(o.clientAddress, o.alternativeAddress),
                 clientAddress: o.clientAddress,
+                addressNeedsReview: this.hasDifferentAlternativeAddress(o),
                 latitude: o.clientLatitude,
                 longitude: o.clientLongitude,
                 deliveryInstructions: o.deliveryInstructions,
@@ -764,10 +905,13 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
                 const owners = this.summarizeOwners(consolidation);
                 const members = consolidation.orders.map(member => member.order);
                 const primaryMember = consolidation.orders.find(member => member.orderId === consolidation.primaryOrderId);
+                const oldestOrderCreatedAt = this.getOldestOrderDate(members);
                 return {
                     key: `bag:${consolidation.id}`,
                     kind: 'Order' as const,
                     rawId: consolidation.primaryOrderId,
+                    createdAt: oldestOrderCreatedAt,
+                    ageDays: this.getAgeDays(oldestOrderCreatedAt),
                     clientId: consolidation.primaryClientId,
                     clientName: `Bolsa #${consolidation.id} · ${consolidation.primaryClientName}`,
                     address: consolidation.primaryAddress,
@@ -791,6 +935,8 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
             key: `tanda:${t.tandaParticipantId}`,
             kind: 'Tanda' as const,
             rawId: t.tandaParticipantId,
+            createdAt: null,
+            ageDays: null,
             clientId: t.clientId,
             clientName: t.clientName,
             address: t.clientAddress,
@@ -809,9 +955,11 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
     visibleCandidates = computed(() => {
         const term = this.searchSignal().trim().toLowerCase();
         const mode = this.filterMode();
+        const ageFilter = this.ageFilter();
         return this.candidates().filter(c => {
             if (mode === 'no-coords' && c.hasCoords) return false;
             if (mode === 'tandas' && c.kind !== 'Tanda') return false;
+            if (!this.matchesAgeFilter(c, ageFilter)) return false;
             if (term && !(c.clientName.toLowerCase().includes(term)
                 || (c.address ?? '').toLowerCase().includes(term)
                 || (c.owners ?? []).some(owner => owner.ownerName.toLowerCase().includes(term)))) return false;
@@ -821,11 +969,30 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
 
     noCoordsCount = computed(() => this.candidates().filter(c => !c.hasCoords).length);
     tandasCount = computed(() => this.candidates().filter(c => c.kind === 'Tanda').length);
+    ageCounts = computed(() => {
+        const rows = this.candidates();
+        return {
+            all: rows.length,
+            last15: rows.filter(row => this.matchesAgeFilter(row, 'last15')).length,
+            days16to30: rows.filter(row => this.matchesAgeFilter(row, 'days16to30')).length,
+            over30: rows.filter(row => this.matchesAgeFilter(row, 'over30')).length,
+            unknown: rows.filter(row => this.matchesAgeFilter(row, 'unknown')).length
+        };
+    });
+
+    repeatedLocalities = computed(() => getRepeatedLocalities(
+        this.preview()?.stops ?? [],
+        stop => this.getKnownLocality(stop)
+    ));
+    unclassifiedStops = computed(() => (this.preview()?.stops ?? [])
+        .filter(stop => this.getKnownLocality(stop) == null).length);
 
     selectedRows = computed(() => {
         const sel = this.selected();
         return this.candidates().filter(c => sel.has(c.key));
     });
+
+    selectedAddressReview = computed(() => this.selectedRows().filter(row => row.addressNeedsReview));
 
     selectedWithoutCoords = computed(() => this.selectedRows().filter(r => !r.hasCoords));
 
@@ -845,6 +1012,7 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
     );
 
     optimizerLabel = computed(() => {
+        if (this.secondSweepAudit()) return 'Segundo barrido · línea recta';
         const src = this.preview()?.optimizerSource;
         if (!src) return '—';
         if (src === 'distance-matrix+2opt') return 'Local · línea recta';
@@ -858,6 +1026,7 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
 
     /** True cuando la optimización usó estimación en línea recta (no distancias reales de calle). */
     isApproxOptimizer = computed(() => {
+        if (this.secondSweepAudit()) return true;
         const src = this.preview()?.optimizerSource;
         return src === 'haversine+2opt' || src === 'haversine-fallback';
     });
@@ -1103,6 +1272,132 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
                 done();
             }
         });
+    }
+
+    formatOrderAge(row: CandidateRow): string {
+        if (row.ageDays == null) return 'fecha por revisar';
+        if (row.ageDays === 0) return 'hoy';
+        return `hace ${row.ageDays} ${row.ageDays === 1 ? 'día' : 'días'}`;
+    }
+
+    focusOnCandidate(row: CandidateRow): void {
+        if (row.latitude == null || row.longitude == null) return;
+        this.mapCenter.set({ lat: row.latitude, lng: row.longitude });
+        this.mapZoom.set(15);
+        if (window.innerWidth < 1024) this.mobileView.set('map');
+    }
+
+    private hasDifferentAlternativeAddress(order: OrderSummaryDto): boolean {
+        const alternativeAddress = order.alternativeAddress?.trim();
+        if (!alternativeAddress) return false;
+        const clientAddress = order.clientAddress?.trim();
+        return !clientAddress
+            || alternativeAddress.toLocaleLowerCase('es-MX') !== clientAddress.toLocaleLowerCase('es-MX');
+    }
+
+    private getAgeDays(createdAt?: string | null): number | null {
+        if (!createdAt) return null;
+        const createdAtMs = Date.parse(createdAt);
+        if (!Number.isFinite(createdAtMs) || createdAtMs > this.ageReferenceTime) return null;
+        return Math.floor((this.ageReferenceTime - createdAtMs) / 86_400_000);
+    }
+
+    private getOldestOrderDate(orders: OrderSummaryDto[]): string | null {
+        return orders
+            .map(order => order.createdAt)
+            .filter((createdAt): createdAt is string => this.getAgeDays(createdAt) != null)
+            .sort((first, second) => Date.parse(first) - Date.parse(second))[0] ?? null;
+    }
+
+    private matchesAgeFilter(row: CandidateRow, filter: OrderAgeFilter): boolean {
+        if (filter === 'all') return true;
+        if (filter === 'unknown') return row.ageDays == null;
+        if (row.ageDays == null) return false;
+        if (filter === 'last15') return row.ageDays <= 15;
+        if (filter === 'days16to30') return row.ageDays >= 16 && row.ageDays <= 30;
+        return row.ageDays > 30;
+    }
+
+    private getKnownLocality(stop: PreviewStopDto): string | null {
+        const candidate = this.candidates().find(row => row.key === this.keyOf(stop));
+        const locality = this.coloniaService.classifyAddress(
+            candidate?.address?.trim() || stop.clientAddress?.trim() || 'Entrega a domicilio',
+            stop.latitude,
+            stop.longitude,
+            'Delivery'
+        );
+
+        if (locality.isPickup || locality.name === 'Otras Colonias (NLD)') return null;
+        return locality.name;
+    }
+
+    private getSweepStartPoint(): { lat: number; lng: number } {
+        const lastLockedStop = [...this.lockedStops()].reverse().find(stop =>
+            stop.latitude != null && stop.longitude != null
+        );
+        if (lastLockedStop?.latitude != null && lastLockedStop.longitude != null) {
+            return { lat: lastLockedStop.latitude, lng: lastLockedStop.longitude };
+        }
+
+        return this.depotPosition() ?? { lat: 27.4861, lng: -99.5069 };
+    }
+
+    runSecondSweep(): void {
+        const currentPreview = this.preview();
+        if (!currentPreview || currentPreview.stops.length === 0) return;
+
+        const repeatedLocalities = this.repeatedLocalities();
+        if (repeatedLocalities.length === 0) {
+            this.toast.success('Las colonias reconocidas ya están agrupadas.');
+            return;
+        }
+
+        if (currentPreview.stops.some(stop =>
+            stop.latitude == null || stop.longitude == null
+            || !Number.isFinite(stop.latitude) || !Number.isFinite(stop.longitude)
+        )) {
+            this.toast.error('No se puede hacer el segundo barrido: hay paradas sin coordenadas válidas.');
+            return;
+        }
+
+        const result = sweepRouteByLocality(
+            currentPreview.stops,
+            this.getSweepStartPoint(),
+            stop => this.getKnownLocality(stop)
+        );
+        if (!result) {
+            this.toast.error('No se pudo mejorar el orden de las paradas.');
+            return;
+        }
+
+        this.originalPreviewBeforeSweep = currentPreview;
+        const orderedStops = result.orderedStops.map((stop, index) => ({
+            ...stop,
+            sortOrder: index + 1
+        }));
+        const averageSpeedMetersPerSecond = 25_000 / 3_600;
+        this.secondSweepAudit.set({
+            localities: result.repeatedLocalities,
+            distanceBeforeMeters: result.distanceBeforeMeters,
+            distanceAfterMeters: result.distanceAfterMeters
+        });
+        this.preview.set({
+            ...currentPreview,
+            stops: orderedStops,
+            totalDistanceMeters: result.distanceAfterMeters,
+            totalDurationSeconds: result.distanceAfterMeters / averageSpeedMetersPerSecond,
+            polylineEncoded: undefined,
+            optimizerMessage: 'Segundo barrido por cercanía geográfica y colonia. Distancia en línea recta y tiempo estimado a velocidad fija de 25 km/h.'
+        });
+        this.toast.success(`Paradas agrupadas por colonia: ${result.repeatedLocalities.join(', ')}.`);
+    }
+
+    restoreOriginalSweepOrder(): void {
+        if (!this.originalPreviewBeforeSweep) return;
+        this.preview.set(this.originalPreviewBeforeSweep);
+        this.originalPreviewBeforeSweep = null;
+        this.secondSweepAudit.set(null);
+        this.toast.success('Se restauró el orden calculado originalmente.');
     }
 
     orderHasCoords(o: OrderSummaryDto): boolean {
@@ -1365,6 +1660,8 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
     refreshPreview(): void {
         this.previewRequestSubscription?.unsubscribe();
         this.previewRequestSubscription = undefined;
+        this.originalPreviewBeforeSweep = null;
+        this.secondSweepAudit.set(null);
         const orderIds: number[] = [];
         const tandaIds: string[] = [];
         for (const key of this.selected()) {
@@ -1551,11 +1848,11 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
 
     // Dibuja la ruta aproximada sin pedir rutas reales al navegador.
     private buildApproxPolyline(stops: PreviewStopDto[]): google.maps.LatLngLiteral[] {
-        const depot = this.depotPosition() ?? { lat: 27.4861, lng: -99.5069 };
+        const startPoint = this.getSweepStartPoint();
         const geocoded = stops.filter(s => s.latitude != null && s.longitude != null);
         if (geocoded.length === 0) return [];
         return [
-            depot,
+            startPoint,
             ...geocoded.map(s => ({ lat: s.latitude!, lng: s.longitude! }))
         ];
     }
