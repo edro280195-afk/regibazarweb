@@ -407,8 +407,8 @@ export class ApiService {
         return this.http.get<RouteDto>(`${this.base}/routes/${id}`);
     }
 
-    createRoute(orderIds: number[], force: boolean = false, tandaParticipantIds?: string[], preOptimized: boolean = false): Observable<CreateRouteResponse> {
-        return this.http.post<CreateRouteResponse>(`${this.base}/routes`, { orderIds, force, tandaParticipantIds, preOptimized });
+    createRoute(orderIds: number[], force: boolean = false, tandaParticipantIds?: string[], preOptimized: boolean = false, name?: string): Observable<CreateRouteResponse> {
+        return this.http.post<CreateRouteResponse>(`${this.base}/routes`, { orderIds, force, tandaParticipantIds, preOptimized, name: name?.trim() || null });
     }
 
     previewRoute(

@@ -246,6 +246,10 @@ export interface OrderSummaryDto {
     signedAt?: string;
     /** Motivo de no entrega. Solo si status = NotDelivered. */
     failureReason?: string;
+    /** Cantidad de intentos fallidos previos de este pedido. */
+    failedAttemptsCount?: number;
+    /** Último motivo de no entrega registrado en intentos previos. */
+    lastFailureReason?: string | null;
     /** Fecha/hora de entrega real. */
     deliveredAt?: string;
     /** Evidencia de no-entrega (fotos del intento fallido). */

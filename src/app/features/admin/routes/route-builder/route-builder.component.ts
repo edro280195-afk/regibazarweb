@@ -50,6 +50,8 @@ interface CandidateRow {
     isTandaPending: boolean;
     tandaName?: string;
     tandaWeek?: number;
+    failedAttemptsCount: number;
+    lastFailureReason?: string | null;
 }
 
 declare const google: any;
@@ -278,23 +280,29 @@ declare const google: any;
                     <input type="text" [(ngModel)]="searchTerm" (ngModelChange)="onSearchChange()"
                            placeholder="🔍 Buscar..."
                            class="w-full px-3 py-2.5 rounded-2xl border-2 border-pink-100 bg-pink-50/30 text-base sm:text-sm font-medium text-pink-900 placeholder-pink-300 focus:outline-none focus:border-pink-300 focus:bg-white transition-all">
-                    <div class="flex gap-1.5 mt-3">
+                    <div class="grid grid-cols-2 gap-1.5 mt-3">
                         <button (click)="filterMode.set('all')"
                                 [class.bg-pink-500]="filterMode() === 'all'" [class.text-white]="filterMode() === 'all'"
                                 [class.bg-pink-50]="filterMode() !== 'all'" [class.text-pink-600]="filterMode() !== 'all'"
-                                class="flex-1 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all">
+                                class="py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all">
                             Todas ({{ candidates().length }})
+                        </button>
+                        <button (click)="filterMode.set('failed')"
+                                [class.bg-rose-500]="filterMode() === 'failed'" [class.text-white]="filterMode() === 'failed'"
+                                [class.bg-rose-50]="filterMode() !== 'failed'" [class.text-rose-600]="filterMode() !== 'failed'"
+                                class="py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all">
+                            🔁 Fallados ({{ failedCount() }})
                         </button>
                         <button (click)="filterMode.set('no-coords')"
                                 [class.bg-amber-500]="filterMode() === 'no-coords'" [class.text-white]="filterMode() === 'no-coords'"
                                 [class.bg-amber-50]="filterMode() !== 'no-coords'" [class.text-amber-600]="filterMode() !== 'no-coords'"
-                                class="flex-1 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all">
+                                class="py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all">
                             Sin dir ({{ noCoordsCount() }})
                         </button>
                         <button (click)="filterMode.set('tandas')"
                                 [class.bg-fuchsia-500]="filterMode() === 'tandas'" [class.text-white]="filterMode() === 'tandas'"
                                 [class.bg-fuchsia-50]="filterMode() !== 'tandas'" [class.text-fuchsia-600]="filterMode() !== 'tandas'"
-                                class="flex-1 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all">
+                                class="py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all">
                             Tandas ({{ tandasCount() }})
                         </button>
                     </div>
@@ -368,6 +376,9 @@ declare const google: any;
                                     @if (row.consolidationId) {
                                         <span class="px-1.5 py-0.5 bg-violet-100 text-violet-700 text-[9px] font-black rounded-full uppercase">🛍️ Bolsa #{{ row.consolidationId }} · {{ row.memberOrderIds?.length }} pedidos</span>
                                     }
+                                    @if (row.kind === 'Order' && row.failedAttemptsCount > 0) {
+                                        <span class="px-1.5 py-0.5 bg-rose-100 text-rose-700 text-[9px] font-black rounded-full uppercase">🔁 Reintento{{ row.failedAttemptsCount > 1 ? ' ×' + row.failedAttemptsCount : '' }}</span>
+                                    }
                                     @if (row.kind === 'Order' && !row.packagesConfirmed) {
                                         <span class="px-1 py-0.5 bg-rose-100 text-rose-700 text-[9px] font-black rounded uppercase">Bolsas pendientes</span>
                                     }
@@ -380,6 +391,9 @@ declare const google: any;
                                 </div>
                                 @if (row.address) {
                                     <p class="text-[10px] text-pink-400 truncate">📍 {{ row.address }}</p>
+                                }
+                                @if (row.failedAttemptsCount > 0 && row.lastFailureReason) {
+                                    <p class="text-[10px] font-semibold text-rose-500 truncate">⚠️ Intento anterior: {{ row.lastFailureReason }}</p>
                                 }
                                 @if (row.createdAt) {
                                     <p class="text-[10px] font-semibold text-violet-600 truncate">
@@ -760,7 +774,7 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
     hoveredKey = signal<string | null>(null);
     searchTerm = '';
     searchSignal = signal('');
-    filterMode = signal<'all' | 'no-coords' | 'tandas'>('all');
+    filterMode = signal<'all' | 'failed' | 'no-coords' | 'tandas'>('all');
     ageFilter = signal<OrderAgeFilter>('all');
     mobileView = signal<MobileView>('list');
 
@@ -887,7 +901,9 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
                 hasCoords: this.orderHasCoords(o),
                 packagesConfirmed: o.packagesConfirmed === true,
                 totalPackages: o.totalPackages,
-                isTandaPending: false
+                isTandaPending: false,
+                failedAttemptsCount: o.failedAttemptsCount ?? (o.status === 'NotDelivered' ? 1 : 0),
+                lastFailureReason: o.lastFailureReason ?? o.failureReason ?? null
             }));
         const routeId = this.editRouteId();
         const consolidationRows: CandidateRow[] = this.consolidations()
@@ -897,7 +913,7 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
                     order.status !== 'Canceled'
                     && order.status !== 'Delivered'
                     && order.orderType !== 'PickUp'
-                    && (order.deliveryRouteId == null || order.deliveryRouteId === routeId)
+                    && (order.deliveryRouteId == null || order.deliveryRouteId === routeId || order.status === 'NotDelivered')
                     && !lockedOrderIds.has(order.id)
                 );
             })
@@ -906,6 +922,8 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
                 const members = consolidation.orders.map(member => member.order);
                 const primaryMember = consolidation.orders.find(member => member.orderId === consolidation.primaryOrderId);
                 const oldestOrderCreatedAt = this.getOldestOrderDate(members);
+                const memberFailedCount = members.reduce((max, order) => Math.max(max, order.failedAttemptsCount ?? (order.status === 'NotDelivered' ? 1 : 0)), 0);
+                const memberFailureReason = members.map(order => order.lastFailureReason ?? order.failureReason).find(Boolean) ?? null;
                 return {
                     key: `bag:${consolidation.id}`,
                     kind: 'Order' as const,
@@ -928,7 +946,9 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
                     aggregateTotal: consolidation.total,
                     aggregateBalanceDue: consolidation.balanceDue,
                     owners,
-                    isTandaPending: false
+                    isTandaPending: false,
+                    failedAttemptsCount: memberFailedCount,
+                    lastFailureReason: memberFailureReason
                 };
             });
         const tandaRows: CandidateRow[] = this.availableTandas().map(t => ({
@@ -947,7 +967,9 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
             hasCoords: t.clientLatitude != null && t.clientLongitude != null,
             isTandaPending: true,
             tandaName: t.tandaName,
-            tandaWeek: t.week
+            tandaWeek: t.week,
+            failedAttemptsCount: 0,
+            lastFailureReason: null
         }));
         return [...orderRows, ...consolidationRows, ...tandaRows];
     });
@@ -957,16 +979,19 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
         const mode = this.filterMode();
         const ageFilter = this.ageFilter();
         return this.candidates().filter(c => {
+            if (mode === 'failed' && c.failedAttemptsCount === 0) return false;
             if (mode === 'no-coords' && c.hasCoords) return false;
             if (mode === 'tandas' && c.kind !== 'Tanda') return false;
             if (!this.matchesAgeFilter(c, ageFilter)) return false;
             if (term && !(c.clientName.toLowerCase().includes(term)
                 || (c.address ?? '').toLowerCase().includes(term)
+                || (c.lastFailureReason ?? '').toLowerCase().includes(term)
                 || (c.owners ?? []).some(owner => owner.ownerName.toLowerCase().includes(term)))) return false;
             return true;
         });
     });
 
+    failedCount = computed(() => this.candidates().filter(c => c.failedAttemptsCount > 0).length);
     noCoordsCount = computed(() => this.candidates().filter(c => !c.hasCoords).length);
     tandasCount = computed(() => this.candidates().filter(c => c.kind === 'Tanda').length);
     ageCounts = computed(() => {
@@ -1240,9 +1265,10 @@ export class RouteBuilderComponent implements OnInit, OnDestroy {
                     && o.orderType !== 'PickUp'
                     && o.orderConsolidationId == null
                     // In edit mode, allow orders that belong to this route (they have deliveryRouteId = currentRouteId)
+                    // and always allow failed (NotDelivered) orders for retry.
                     && (currentRouteId != null
-                        ? (!o.deliveryRouteId || o.deliveryRouteId === currentRouteId)
-                        : !o.deliveryRouteId)
+                        ? (!o.deliveryRouteId || o.deliveryRouteId === currentRouteId || o.status === 'NotDelivered')
+                        : (!o.deliveryRouteId || o.status === 'NotDelivered'))
                 );
                 this.pendingOrders.set(eligible);
                 ordersLoaded = true;

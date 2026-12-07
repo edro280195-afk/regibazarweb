@@ -561,10 +561,10 @@ interface RouteAddOwnerTotal {
                                <span class="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white animate-ping"></span>
                              }
                           </button>
-                          @if (route.status !== 'Completed' && d.status !== 'Delivered') {
+                          @if (d.status !== 'Delivered' && (route.status !== 'Completed' || d.status === 'NotDelivered')) {
                             <button class="w-10 h-10 rounded-xl bg-red-50 text-red-400 hover:bg-red-100 flex items-center justify-center text-sm border border-red-100 active:scale-90 transition-all shrink-0"
                                     (click)="$event.stopPropagation(); openRemoveConfirm(route, d)"
-                                    title="Quitar de la ruta">
+                                    [title]="d.status === 'NotDelivered' ? 'Quitar entrega fallida y liberar pedido para otra ruta' : 'Quitar de la ruta'">
                               🗑️
                             </button>
                           }
@@ -575,11 +575,21 @@ interface RouteAddOwnerTotal {
 
                   <!-- Failed Deliveries -->
                   @if (getFailedDeliveries(route).length > 0) {
-                    <div class="mx-5 mb-4 mt-2 rounded-2xl bg-red-50 border border-red-100 p-3 animate-pulse-subtle">
-                      <p class="text-xs font-black text-red-500 mb-2">😿 No entregados:</p>
-                      @for (d of getFailedDeliveries(route); track d.deliveryId) {
-                        <p class="text-xs text-red-600"><strong>{{ d.clientName }}:</strong> {{ d.failureReason }}</p>
-                      }
+                    <div class="mx-5 mb-4 mt-2 rounded-2xl bg-red-50 border border-red-100 p-3">
+                      <p class="text-xs font-black text-red-500 mb-2">😿 No entregados (puedes quitarlos de esta ruta o reintentarlos en otra):</p>
+                      <div class="space-y-1.5">
+                        @for (d of getFailedDeliveries(route); track d.deliveryId) {
+                          <div class="flex items-center justify-between gap-2 text-xs text-red-600">
+                            <p class="min-w-0 truncate"><strong>{{ d.clientName }}:</strong> {{ d.failureReason || 'Sin motivo registrado' }}</p>
+                            @if (d.orderId != null) {
+                              <button class="shrink-0 px-2.5 py-1 rounded-xl bg-white text-red-500 border border-red-200 text-[10px] font-black hover:bg-red-100 active:scale-95 transition-all"
+                                      (click)="$event.stopPropagation(); openRemoveConfirm(route, d)">
+                                🗑️ Quitar de ruta
+                              </button>
+                            }
+                          </div>
+                        }
+                      </div>
                     </div>
                   }
 
@@ -670,13 +680,20 @@ interface RouteAddOwnerTotal {
                      [ngModel]="addSearchQuery()" (ngModelChange)="addSearchQuery.set($event)" />
               <div class="flex gap-2 mt-2.5">
                 <button class="flex-1 py-2 rounded-xl text-xs font-black border transition-all"
-                        [class]="addSheetTab() === 'orders' ? 'bg-pink-100 text-pink-600 border-transparent' : 'bg-white text-gray-400 border-pink-100'"
-                        (click)="addSheetTab.set('orders')">
-                  Pedidos · {{ filteredAddableOrders().length }}
+                        [class]="addSheetTab() === 'orders' && !addOnlyFailed() ? 'bg-pink-100 text-pink-600 border-transparent' : 'bg-white text-gray-400 border-pink-100'"
+                        (click)="addSheetTab.set('orders'); addOnlyFailed.set(false)">
+                  Pedidos · {{ totalAddableOrdersCount() }}
                 </button>
+                @if (failedAddableOrdersCount() > 0) {
+                  <button class="flex-1 py-2 rounded-xl text-xs font-black border transition-all"
+                          [class]="addSheetTab() === 'orders' && addOnlyFailed() ? 'bg-rose-500 text-white border-transparent shadow-sm' : 'bg-rose-50 text-rose-600 border-rose-200'"
+                          (click)="addSheetTab.set('orders'); addOnlyFailed.set(true)">
+                    🔁 Fallados · {{ failedAddableOrdersCount() }}
+                  </button>
+                }
                 <button class="flex-1 py-2 rounded-xl text-xs font-black border transition-all"
                         [class]="addSheetTab() === 'tandas' ? 'bg-fuchsia-100 text-fuchsia-600 border-transparent' : 'bg-white text-gray-400 border-pink-100'"
-                        (click)="addSheetTab.set('tandas')">
+                        (click)="addSheetTab.set('tandas'); addOnlyFailed.set(false)">
                   Tandas ✨ · {{ filteredAddableTandas().length }}
                 </button>
               </div>
@@ -698,7 +715,17 @@ interface RouteAddOwnerTotal {
                         }
                         <p class="text-[10px] font-black text-rose-500">Total {{ o.total | currency:'MXN':'symbol-narrow':'1.2-2' }} · Deben {{ o.balanceDue | currency:'MXN':'symbol-narrow':'1.2-2' }}</p>
                       } @else {
-                        <p class="text-sm font-bold text-gray-800 truncate">{{ o.clientName }} <span class="text-pink-300 font-semibold">#{{ o.id }}</span></p>
+                        <p class="text-sm font-bold text-gray-800 truncate flex items-center gap-1.5 flex-wrap">
+                          <span class="truncate">{{ o.clientName }} <span class="text-pink-300 font-semibold">#{{ o.id }}</span></span>
+                          @if (isFailedRetryOrder(o)) {
+                            <span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[9px] font-black uppercase tracking-wider shrink-0">
+                              🔁 Reintento{{ (o.failedAttemptsCount ?? 0) > 1 ? ' ×' + o.failedAttemptsCount : '' }}
+                            </span>
+                          }
+                        </p>
+                      }
+                      @if (isFailedRetryOrder(o) && (o.lastFailureReason || o.failureReason)) {
+                        <p class="text-[10px] font-semibold text-rose-500 truncate">⚠️ Intento anterior: {{ o.lastFailureReason || o.failureReason }}</p>
                       }
                       @if (o.alternativeAddress || o.clientAddress) {
                         <p class="text-[11px] text-gray-400 truncate">📍 {{ o.alternativeAddress || o.clientAddress }}</p>
@@ -917,8 +944,8 @@ interface RouteAddOwnerTotal {
               <p class="text-xs text-gray-400 mb-5">La tanda <strong>{{ rc.delivery.tandaName }}</strong> volverá a estar disponible para otra ruta. Las demás entregas se renumeran solas.</p>
             } @else if (rc.delivery.consolidationId) {
               <p class="text-xs text-gray-400 mb-5">Se quitará la <strong>bolsa #{{ rc.delivery.consolidationId }}</strong> completa de la ruta. Los pedidos, las dueñas y los saldos volverán a Pendientes.</p>
-            } @else if (rc.delivery.consolidationId) {
-              <p class="text-xs text-gray-400 mb-5">Se quitará la <strong>bolsa #{{ rc.delivery.consolidationId }}</strong> completa de la ruta. Los pedidos, las dueñas y los saldos volverán a Pendientes.</p>
+            } @else if (rc.delivery.status === 'NotDelivered') {
+              <p class="text-xs text-gray-400 mb-5">Se quitará el intento fallido del pedido <strong>#{{ rc.delivery.orderId }} · {{ rc.delivery.total | currency:'MXN':'symbol-narrow':'1.0-0' }}</strong> y quedará libre en Pendientes (con sus bolsas listas) para agregarlo a otra ruta.</p>
             } @else {
               <p class="text-xs text-gray-400 mb-5">El pedido <strong>#{{ rc.delivery.orderId }} · {{ rc.delivery.total | currency:'MXN':'symbol-narrow':'1.0-0' }}</strong> vuelve a Pendientes; podrás agregarlo a otra ruta cuando quieras.</p>
             }
@@ -1594,6 +1621,7 @@ export class RoutesComponent implements OnInit, OnDestroy {
 
   addSheetRoute = signal<RouteDto | null>(null);
   addSheetTab = signal<'orders' | 'tandas'>('orders');
+  addOnlyFailed = signal(false);
   routeInsertionStep = signal<'select' | 'position'>('select');
   addSearchQuery = signal('');
   addSelectedOrderIds = signal<Set<number>>(new Set());
@@ -1686,13 +1714,38 @@ export class RoutesComponent implements OnInit, OnDestroy {
     return { label: `Insertar después de ${stop.clientName}`, detail, buttonLabel: 'Insertar aquí' };
   });
 
+  isFailedRetryOrder(order: OrderSummaryDto): boolean {
+    return (order.failedAttemptsCount ?? 0) > 0 || order.status === 'NotDelivered';
+  }
+
+  private addableOrdersForRoute = computed(() => {
+    const route = this.addSheetRoute();
+    const existingOrderIds = new Set(
+      (route?.deliveries ?? [])
+        .map(d => d.orderId)
+        .filter((id): id is number => id != null)
+    );
+    return this.pendingOrders().filter(o => {
+      if (o.consolidationMemberOrderIds?.length) {
+        return !o.consolidationMemberOrderIds.some(memberId => existingOrderIds.has(memberId));
+      }
+      return !existingOrderIds.has(o.id);
+    });
+  });
+
+  totalAddableOrdersCount = computed(() => this.addableOrdersForRoute().length);
+  failedAddableOrdersCount = computed(() => this.addableOrdersForRoute().filter(o => this.isFailedRetryOrder(o)).length);
+
   filteredAddableOrders = computed(() => {
     const q = this.addSearchQuery().toLowerCase().trim();
-    const list = this.pendingOrders();
+    const onlyFailed = this.addOnlyFailed();
+    let list = this.addableOrdersForRoute();
+    if (onlyFailed) list = list.filter(o => this.isFailedRetryOrder(o));
     if (!q) return list;
     return list.filter(o =>
       o.clientName.toLowerCase().includes(q) ||
       (o.alternativeAddress || o.clientAddress || '').toLowerCase().includes(q) ||
+      (o.lastFailureReason || o.failureReason || '').toLowerCase().includes(q) ||
       String(o.id).includes(q) ||
       (o.consolidationOwners ?? []).some(owner => owner.ownerName.toLowerCase().includes(q)));
   });
@@ -2509,7 +2562,7 @@ export class RoutesComponent implements OnInit, OnDestroy {
           next: consolidations => this.pendingOrders.set(this.buildPendingRouteRows(orders, consolidations)),
           error: () => this.pendingOrders.set(orders
             .filter(order => order.status !== 'Canceled' && order.status !== 'Delivered'
-              && order.orderType !== 'PickUp' && !order.deliveryRouteId)
+              && order.orderType !== 'PickUp' && (!order.deliveryRouteId || order.status === 'NotDelivered'))
             .sort((first, second) => (first.clientAddress ? 0 : 1) - (second.clientAddress ? 0 : 1)))
         });
       }
@@ -2523,7 +2576,7 @@ export class RoutesComponent implements OnInit, OnDestroy {
     const eligible = (order: OrderSummaryDto): boolean => order.status !== 'Canceled'
       && order.status !== 'Delivered'
       && order.orderType !== 'PickUp'
-      && !order.deliveryRouteId;
+      && (!order.deliveryRouteId || order.status === 'NotDelivered');
     const groupedOrderIds = new Set<number>();
     const bagRows: OrderSummaryDto[] = [];
 
@@ -2611,16 +2664,24 @@ export class RoutesComponent implements OnInit, OnDestroy {
     if (rc.delivery.kind === 'Tanda' && rc.delivery.tandaParticipantId) {
       this.api.removeTandaFromRoute(rc.route.id, rc.delivery.tandaParticipantId).subscribe({
         next: () => done('Tanda removida de la ruta ✨'),
-        error: () => fail('Error al remover tanda')
+        error: (err) => fail(this.extractHttpError(err, 'Error al remover tanda'))
       });
     } else if (rc.delivery.orderId != null) {
       this.api.removeOrderFromRoute(rc.route.id, rc.delivery.orderId).subscribe({
         next: () => done(rc.delivery.consolidationId != null
           ? `Bolsa #${rc.delivery.consolidationId} removida y devuelta a Pendientes ✨`
-          : 'Pedido removido, volvió a Pendientes ✨'),
-        error: () => fail('Error al remover pedido')
+          : rc.delivery.status === 'NotDelivered'
+            ? 'Intento fallido removido · pedido listo para otra ruta ✨'
+            : 'Pedido removido, volvió a Pendientes ✨'),
+        error: (err) => fail(this.extractHttpError(err, 'Error al remover pedido'))
       });
     }
+  }
+
+  private extractHttpError(err: any, fallback: string): string {
+    if (typeof err?.error === 'string' && err.error.trim().length > 0) return err.error.trim();
+    if (typeof err?.error?.message === 'string' && err.error.message.trim().length > 0) return err.error.message.trim();
+    return fallback;
   }
 
   // ── Agregar pedidos/tandas (bottom-sheet con buscador) ──
@@ -2641,6 +2702,7 @@ export class RoutesComponent implements OnInit, OnDestroy {
   openAddSheet(route: RouteDto, preselectedTandaId?: string): void {
     this.addSheetRoute.set(route);
     this.addSheetTab.set('orders');
+    this.addOnlyFailed.set(false);
     this.routeInsertionStep.set('select');
     this.addSearchQuery.set('');
     this.addSelectedOrderIds.set(new Set());
@@ -2738,6 +2800,7 @@ export class RoutesComponent implements OnInit, OnDestroy {
 
     this.addingToRoute.set(true);
     let ok = 0, failed = 0;
+    let lastErrorMessage = '';
     let afterDeliveryId = initialAnchorId;
 
     // Se insertan secuencialmente para mantener juntas las selecciones y respetar su orden.
@@ -2748,7 +2811,10 @@ export class RoutesComponent implements OnInit, OnDestroy {
           : await firstValueFrom(this.api.addTandaToRoute(route.id, String(selection.id), afterDeliveryId));
         afterDeliveryId = result.lastDeliveryId;
         ok++;
-      } catch { failed++; }
+      } catch (err) {
+        failed++;
+        lastErrorMessage = this.extractHttpError(err, lastErrorMessage);
+      }
     }
 
     this.addingToRoute.set(false);
@@ -2756,7 +2822,11 @@ export class RoutesComponent implements OnInit, OnDestroy {
     this.routeInsertionStep.set('select');
     this.selectedAfterDeliveryId.set(null);
     if (ok > 0) this.toast.success(`${ok} ${ok === 1 ? 'entrega agregada' : 'entregas agregadas'} a la ruta 🚀`);
-    if (failed > 0) this.toast.error(`${failed} no se ${failed === 1 ? 'pudo' : 'pudieron'} agregar`);
+    if (failed > 0) {
+      this.toast.error(lastErrorMessage
+        ? `${failed} no se ${failed === 1 ? 'pudo' : 'pudieron'} agregar: ${lastErrorMessage}`
+        : `${failed} no se ${failed === 1 ? 'pudo' : 'pudieron'} agregar`);
+    }
     this.loadRoutes();
   }
 
