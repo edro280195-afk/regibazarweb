@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { from, map, mergeMap, of, switchMap, toArray } from 'rxjs';
+import { catchError, from, map, mergeMap, of, switchMap, toArray } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { OrderSummaryDto } from '../../../core/models';
 
@@ -15,16 +15,16 @@ type OldOrderStatusFilter = 'todos' | 'por-entregar' | 'entregados' | 'cancelado
     <section class="space-y-5" aria-labelledby="old-orders-title">
       <header class="card-coquette flex flex-col gap-4 bg-white/70 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
         <div>
-          <p class="text-xs font-black uppercase tracking-[.18em] text-pink-400">🧹 Revisión previa a depuración</p>
+          <p class="text-xs font-black uppercase tracking-[.18em] text-pink-400">🧹 Depuración de pedidos antiguos</p>
           <h2 id="old-orders-title" class="mt-1 text-2xl font-black tracking-tight text-pink-950 sm:text-3xl">Pedidos con más de un mes</h2>
           <p class="mt-2 max-w-2xl text-sm font-medium leading-relaxed text-pink-700/80">
-            Lista de solo lectura. El corte UTC es anterior al {{ cutoffDate() | date:'d MMM y, h:mm a':'UTC' }}.
-            Aquí puedes revisar qué pedidos antiguos siguen abiertos y cuáles conviene verificar por tandas.
+            Selecciona pedidos para darlos de baja. El corte UTC es anterior al {{ cutoffDate() | date:'d MMM y, h:mm a':'UTC' }}.
+            Puedes marcar pedidos uno por uno o seleccionar los pedidos por entregar que coincidan con los filtros.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
           <button type="button" class="btn-coquette min-h-11 flex-1 border border-pink-200 bg-white px-4 text-sm font-bold text-pink-700 sm:flex-none"
-                  [disabled]="loading()" (click)="loadOrders()">
+                  [disabled]="loading() || deleting()" (click)="loadOrders()">
             {{ loading() ? 'Cargando…' : '↻ Actualizar' }}
           </button>
           <button type="button" class="btn-coquette min-h-11 flex-1 bg-pink-500 px-4 text-sm font-black text-white shadow-[0_4px_0_#be185d] active:translate-y-1 active:shadow-none disabled:opacity-50 sm:flex-none"
@@ -35,7 +35,7 @@ type OldOrderStatusFilter = 'todos' | 'por-entregar' | 'entregados' | 'cancelado
       </header>
 
       <div class="rounded-2xl border border-amber-200 bg-amber-50/90 p-4 text-sm leading-relaxed text-amber-900">
-        <strong>Importante</strong> Este reporte no elimina ni cambia pedidos. “Revisar tanda / alta” solo marca pedidos sin artículos o con total de $0 como posibles registros de apoyo. Confirma cada caso antes de cualquier depuración.
+        <strong>Importante</strong> Dar de baja elimina cada pedido definitivamente y puede afectar la información histórica. “Revisar tanda / alta” solo marca pedidos sin artículos o con total de $0 como posibles registros de apoyo. Confirma esos casos antes de seleccionarlos.
       </div>
 
       @if (loading()) {
@@ -84,7 +84,7 @@ type OldOrderStatusFilter = 'todos' | 'por-entregar' | 'entregados' | 'cancelado
               <span class="label-coquette mb-1 block text-[10px]">Buscar pedido o clienta</span>
               <input class="input-coquette min-h-11 w-full text-base" type="search" autocomplete="off"
                      placeholder="Nombre o número de pedido…"
-                     [ngModel]="searchTerm()" (ngModelChange)="searchTerm.set($event)" />
+                     [ngModel]="searchTerm()" (ngModelChange)="setSearchTerm($event)" />
             </label>
             <div>
               <span class="label-coquette mb-1 block text-[10px]">Estado</span>
@@ -95,7 +95,7 @@ type OldOrderStatusFilter = 'todos' | 'por-entregar' | 'entregados' | 'cancelado
                           [class.text-pink-800]="statusFilter() === filter.value"
                           [class.shadow-sm]="statusFilter() === filter.value"
                           [class.text-pink-500]="statusFilter() !== filter.value"
-                          (click)="statusFilter.set(filter.value)">{{ filter.label }}</button>
+                          (click)="setStatusFilter(filter.value)">{{ filter.label }}</button>
                 }
               </div>
             </div>
@@ -106,6 +106,31 @@ type OldOrderStatusFilter = 'todos' | 'por-entregar' | 'entregados' | 'cancelado
           </p>
         </section>
 
+        @if (actionFeedback()) {
+          <p class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800" role="status" aria-live="polite">
+            {{ actionFeedback() }}
+          </p>
+        }
+
+        <section class="card-coquette flex flex-col gap-3 border border-pink-100 bg-white/75 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Acciones de depuración">
+          <p class="text-sm font-bold text-pink-900" aria-live="polite">{{ selectedOrders().length | number }} seleccionados</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class="btn-coquette min-h-11 flex-1 border border-pink-200 bg-white px-3 text-xs font-bold text-pink-700 sm:flex-none sm:px-4"
+                    [disabled]="filteredPendingOrders().length === 0 || deleting()"
+                    (click)="selectFilteredPendingOrders()">
+              ☑ Seleccionar pendientes filtrados ({{ filteredPendingOrders().length }})
+            </button>
+            <button type="button" class="btn-coquette min-h-11 flex-1 border border-pink-200 bg-white px-3 text-xs font-bold text-pink-700 disabled:opacity-50 sm:flex-none sm:px-4"
+                    [disabled]="selectedOrders().length === 0 || deleting()" (click)="clearSelection()">
+              Limpiar selección
+            </button>
+            <button type="button" class="btn-coquette min-h-11 flex-1 bg-rose-500 px-4 text-xs font-black text-white shadow-[0_4px_0_#be123c] active:translate-y-1 active:shadow-none disabled:opacity-50 sm:flex-none"
+                    [disabled]="selectedOrders().length === 0 || deleting()" (click)="requestDeleteSelected()">
+              🗑 Dar de baja {{ selectedOrders().length }}
+            </button>
+          </div>
+        </section>
+
         @if (filteredOrders().length === 0) {
           <div class="card-coquette bg-white/55 px-5 py-14 text-center">
             <div class="mb-3 text-5xl">🌷</div>
@@ -113,19 +138,33 @@ type OldOrderStatusFilter = 'todos' | 'por-entregar' | 'entregados' | 'cancelado
             <p class="mt-2 text-sm text-pink-500">Prueba otro filtro o actualiza el reporte.</p>
           </div>
         } @else {
+          <div class="flex flex-wrap items-center justify-between gap-3 px-1 text-xs font-bold text-pink-600" aria-live="polite">
+            <span>Página {{ currentPage() }} de {{ pageCount() }} · {{ filteredOrders().length | number }} pedidos</span>
+            <div class="flex gap-2">
+              <button type="button" class="btn-coquette min-h-10 border border-pink-200 bg-white px-4 text-pink-700 disabled:opacity-40"
+                      [disabled]="currentPage() <= 1" (click)="previousPage()">← Anterior</button>
+              <button type="button" class="btn-coquette min-h-10 border border-pink-200 bg-white px-4 text-pink-700 disabled:opacity-40"
+                      [disabled]="currentPage() >= pageCount()" (click)="nextPage()">Siguiente →</button>
+            </div>
+          </div>
           <div class="card-coquette overflow-hidden bg-white/70">
             <div class="hidden overflow-x-auto md:block">
-              <table class="w-full min-w-[1050px] text-left text-sm">
+              <table class="w-full min-w-[1100px] text-left text-sm">
                 <thead class="bg-pink-50/90 text-[10px] uppercase tracking-wider text-pink-700">
                   <tr>
-                    <th class="px-3 py-3">Pedido</th><th class="px-3 py-3">Clienta</th><th class="px-3 py-3">Creado</th>
+                    <th class="px-3 py-3">Elegir</th><th class="px-3 py-3">Pedido</th><th class="px-3 py-3">Clienta</th><th class="px-3 py-3">Creado</th>
                     <th class="px-3 py-3">Antigüedad</th><th class="px-3 py-3">Estado</th><th class="px-3 py-3 text-center">Artículos</th>
                     <th class="px-3 py-3 text-right">Total</th><th class="px-3 py-3 text-right">Pagado</th><th class="px-3 py-3 text-right">Saldo</th><th class="px-3 py-3">Revisión</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-pink-50">
-                  @for (order of filteredOrders(); track order.id) {
+                  @for (order of pagedOrders(); track order.id) {
                     <tr class="text-pink-950 hover:bg-pink-50/40">
+                      <td class="px-3 py-3">
+                        <input type="checkbox" class="h-5 w-5 accent-pink-500" [checked]="isSelected(order.id)"
+                               [disabled]="deleting()" [attr.aria-label]="'Seleccionar pedido #' + order.id"
+                               (change)="toggleOrderSelection(order.id)" />
+                      </td>
                       <td class="px-3 py-3 font-black">#{{ order.id }}</td>
                       <td class="px-3 py-3 font-semibold">{{ order.clientName || 'Sin nombre' }}</td>
                       <td class="px-3 py-3 whitespace-nowrap">{{ order.createdAt | date:'d MMM y':'UTC' }}</td>
@@ -143,12 +182,17 @@ type OldOrderStatusFilter = 'todos' | 'por-entregar' | 'entregados' | 'cancelado
             </div>
 
             <div class="space-y-3 p-3 md:hidden">
-              @for (order of filteredOrders(); track order.id) {
+              @for (order of pagedOrders(); track order.id) {
                 <article class="rounded-2xl border border-pink-100 bg-white/85 p-4 shadow-sm">
                   <div class="flex items-start justify-between gap-3">
-                    <div class="min-w-0">
-                      <p class="truncate font-black text-pink-950">{{ order.clientName || 'Sin nombre' }} <span class="text-pink-400">· #{{ order.id }}</span></p>
-                      <p class="mt-1 text-xs text-pink-500">{{ order.createdAt | date:'d MMM y':'UTC' }} UTC · {{ getAgeDays(order) }} días</p>
+                    <div class="flex min-w-0 items-start gap-3">
+                      <input type="checkbox" class="mt-1 h-5 w-5 shrink-0 accent-pink-500" [checked]="isSelected(order.id)"
+                             [disabled]="deleting()" [attr.aria-label]="'Seleccionar pedido #' + order.id"
+                             (change)="toggleOrderSelection(order.id)" />
+                      <div class="min-w-0">
+                        <p class="truncate font-black text-pink-950">{{ order.clientName || 'Sin nombre' }} <span class="text-pink-400">· #{{ order.id }}</span></p>
+                        <p class="mt-1 text-xs text-pink-500">{{ order.createdAt | date:'d MMM y':'UTC' }} UTC · {{ getAgeDays(order) }} días</p>
+                      </div>
                     </div>
                     <span class="shrink-0 rounded-full bg-pink-100 px-2.5 py-1 text-[10px] font-bold text-pink-800">{{ getStatusLabel(order.status) }}</span>
                   </div>
@@ -165,9 +209,41 @@ type OldOrderStatusFilter = 'todos' | 'por-entregar' | 'entregados' | 'cancelado
               }
             </div>
           </div>
+          <div class="flex justify-end gap-2">
+            <button type="button" class="btn-coquette min-h-10 border border-pink-200 bg-white px-4 text-xs font-bold text-pink-700 disabled:opacity-40"
+                    [disabled]="currentPage() <= 1" (click)="previousPage()">← Anterior</button>
+            <button type="button" class="btn-coquette min-h-10 border border-pink-200 bg-white px-4 text-xs font-bold text-pink-700 disabled:opacity-40"
+                    [disabled]="currentPage() >= pageCount()" (click)="nextPage()">Siguiente →</button>
+          </div>
         }
       }
     </section>
+
+    @if (showDeleteConfirmation()) {
+      <div class="fixed inset-0 z-[5000] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm" role="presentation">
+        <section class="w-full max-w-lg rounded-3xl border border-rose-100 bg-[#fff8fb] p-5 shadow-2xl sm:p-7" role="dialog" aria-modal="true" aria-labelledby="delete-old-orders-title">
+          <p class="text-xs font-black uppercase tracking-widest text-rose-400">🗑 Confirmar baja</p>
+          <h3 id="delete-old-orders-title" class="mt-2 text-2xl font-black text-rose-950">¿Dar de baja {{ selectedOrders().length }} pedidos?</h3>
+          <p class="mt-3 text-sm leading-relaxed text-rose-800">La eliminación es definitiva. Revisa los pedidos seleccionados antes de continuar.</p>
+          <ul class="mt-4 max-h-36 space-y-1 overflow-y-auto rounded-2xl bg-white/80 p-3 text-sm text-pink-900">
+            @for (order of selectedOrders().slice(0, 8); track order.id) {
+              <li class="truncate"><strong>#{{ order.id }}</strong> · {{ order.clientName || 'Sin nombre' }} · {{ order.total | currency:'MXN':'symbol-narrow':'1.0-2' }}</li>
+            }
+            @if (selectedOrders().length > 8) {
+              <li class="font-bold text-pink-500">Y {{ selectedOrders().length - 8 }} pedidos más…</li>
+            }
+          </ul>
+          <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button type="button" class="btn-coquette min-h-11 border border-pink-200 bg-white px-5 font-bold text-pink-700 disabled:opacity-50"
+                    [disabled]="deleting()" (click)="cancelDelete()">Conservar pedidos</button>
+            <button type="button" class="btn-coquette min-h-11 bg-rose-500 px-5 font-black text-white shadow-[0_4px_0_#be123c] active:translate-y-1 active:shadow-none disabled:opacity-50"
+                    [disabled]="deleting()" (click)="deleteSelectedOrders()">
+              {{ deleting() ? 'Dando de baja…' : 'Sí, dar de baja' }}
+            </button>
+          </div>
+        </section>
+      </div>
+    }
   `
 })
 export class OldOrdersReportComponent {
@@ -180,6 +256,12 @@ export class OldOrdersReportComponent {
   error = signal('');
   searchTerm = signal('');
   statusFilter = signal<OldOrderStatusFilter>('todos');
+  selectedOrderIds = signal<Set<number>>(new Set<number>());
+  showDeleteConfirmation = signal(false);
+  deleting = signal(false);
+  actionFeedback = signal('');
+  currentPage = signal(1);
+  private readonly displayPageSize = 50;
   cutoffDate = signal(this.subtractOneCalendarMonth(this.reportNow));
 
   statusFilters: ReadonlyArray<{ value: OldOrderStatusFilter; label: string }> = [
@@ -218,14 +300,25 @@ export class OldOrdersReportComponent {
     });
   });
 
+  selectedOrders = computed(() => this.oldOrders().filter(order => this.selectedOrderIds().has(order.id)));
+  filteredPendingOrders = computed(() => this.filteredOrders().filter(order => this.isPendingDelivery(order)));
+  pageCount = computed(() => Math.max(1, Math.ceil(this.filteredOrders().length / this.displayPageSize)));
+  pagedOrders = computed(() => {
+    const start = (this.currentPage() - 1) * this.displayPageSize;
+    return this.filteredOrders().slice(start, start + this.displayPageSize);
+  });
+
   constructor() {
     this.loadOrders();
   }
 
   loadOrders(): void {
-    if (this.loading()) return;
+    if (this.loading() || this.deleting()) return;
     this.loading.set(true);
     this.error.set('');
+    this.actionFeedback.set('');
+    this.selectedOrderIds.set(new Set<number>());
+    this.currentPage.set(1);
     this.reportNow = new Date();
     const cutoff = this.subtractOneCalendarMonth(this.reportNow);
     this.cutoffDate.set(cutoff);
@@ -283,6 +376,91 @@ export class OldOrdersReportComponent {
     if (noItems) return 'Sin artículos';
     if (noTotal) return 'Total $0';
     return '';
+  }
+
+  isSelected(orderId: number): boolean {
+    return this.selectedOrderIds().has(orderId);
+  }
+
+  toggleOrderSelection(orderId: number): void {
+    if (this.deleting()) return;
+    const nextSelection = new Set(this.selectedOrderIds());
+    if (nextSelection.has(orderId)) nextSelection.delete(orderId);
+    else nextSelection.add(orderId);
+    this.selectedOrderIds.set(nextSelection);
+  }
+
+  selectFilteredPendingOrders(): void {
+    if (this.deleting()) return;
+    const nextSelection = new Set(this.selectedOrderIds());
+    for (const order of this.filteredPendingOrders()) nextSelection.add(order.id);
+    this.selectedOrderIds.set(nextSelection);
+  }
+
+  setSearchTerm(value: string): void {
+    this.searchTerm.set(value);
+    this.currentPage.set(1);
+  }
+
+  setStatusFilter(filter: OldOrderStatusFilter): void {
+    this.statusFilter.set(filter);
+    this.currentPage.set(1);
+  }
+
+  previousPage(): void {
+    this.currentPage.update(page => Math.max(1, page - 1));
+  }
+
+  nextPage(): void {
+    this.currentPage.update(page => Math.min(this.pageCount(), page + 1));
+  }
+
+  clearSelection(): void {
+    if (!this.deleting()) this.selectedOrderIds.set(new Set<number>());
+  }
+
+  requestDeleteSelected(): void {
+    if (this.selectedOrders().length > 0 && !this.deleting()) this.showDeleteConfirmation.set(true);
+  }
+
+  cancelDelete(): void {
+    if (!this.deleting()) this.showDeleteConfirmation.set(false);
+  }
+
+  deleteSelectedOrders(): void {
+    if (this.deleting()) return;
+    const orderIds = this.selectedOrders().map(order => order.id);
+    if (orderIds.length === 0) {
+      this.showDeleteConfirmation.set(false);
+      return;
+    }
+
+    this.deleting.set(true);
+    from(orderIds).pipe(
+      mergeMap(orderId => this.api.deleteOrder(orderId).pipe(
+        map(() => ({ orderId, succeeded: true })),
+        catchError(() => of({ orderId, succeeded: false }))
+      ), 4),
+      toArray()
+    ).subscribe({
+      next: results => {
+        const deletedIds = new Set(results.filter(result => result.succeeded).map(result => result.orderId));
+        const failedIds = results.filter(result => !result.succeeded).map(result => result.orderId);
+        this.orders.update(orders => orders.filter(order => !deletedIds.has(order.id)));
+        this.selectedOrderIds.update(ids => new Set([...ids].filter(id => !deletedIds.has(id))));
+        this.currentPage.update(page => Math.min(page, this.pageCount()));
+        this.actionFeedback.set(failedIds.length === 0
+          ? `Se dieron de baja ${deletedIds.size} pedidos.`
+          : `Se dieron de baja ${deletedIds.size} pedidos. No se pudieron eliminar ${failedIds.length}: ${failedIds.map(id => `#${id}`).join(', ')}.`);
+        this.showDeleteConfirmation.set(false);
+        this.deleting.set(false);
+      },
+      error: () => {
+        this.actionFeedback.set('Ocurrió un error durante la baja. Actualiza el reporte para revisar los pedidos restantes.');
+        this.showDeleteConfirmation.set(false);
+        this.deleting.set(false);
+      }
+    });
   }
 
   downloadCsv(): void {
