@@ -54,6 +54,7 @@ export class LayoutComponent implements OnInit {
       { label: 'Rutas', icon: 'route', route: '/admin/routes' },
       { label: 'Tandas', icon: 'repeat', route: '/admin/tandas' },
       { label: 'Sorteos', icon: 'party-popper', route: '/admin/raffles' },
+      { label: 'Muro ganadoras', icon: 'trophy', route: '/admin/muro-ganadoras' },
       { label: 'Proveedores', icon: 'factory', route: '/admin/suppliers' },
       { label: 'Finanzas', icon: 'wallet', route: '/admin/financials' },
       { label: 'Reportes', icon: 'chart', route: '/admin/reports' },

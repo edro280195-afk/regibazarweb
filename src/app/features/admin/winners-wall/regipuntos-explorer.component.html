@@ -1,0 +1,507 @@
+<div class="rb-winners-shell">
+  <div class="rb-winners-container">
+    <!-- Header -->
+    <header class="rb-hero-card">
+      <div class="rb-hero-top">
+        <div>
+          <p class="rb-eyebrow">Fin de año · Paso 1: Revisión en vivo</p>
+          <h1 class="rb-title">Muro de ganadoras <span aria-hidden="true">🏆</span></h1>
+          <p class="rb-subtitle">
+            Explorador conectado a los RegiPuntos reales para revisar cómo están repartidos y definir categorías y premios.
+          </p>
+        </div>
+
+        <div class="rb-hero-actions">
+          <button type="button" class="rb-btn-primary" (click)="copySummary()" [disabled]="rows().length === 0">
+            <span>📋</span>
+            <span>Copiar resumen</span>
+          </button>
+          <button type="button" class="rb-btn-soft" (click)="exportCsv()" [disabled]="rows().length === 0">
+            <span>⬇️</span>
+            <span>CSV</span>
+          </button>
+          <button type="button" class="rb-btn-soft" (click)="reloadAll()" [disabled]="loadingClients()">
+            <span>↻</span>
+            <span>Recargar</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Metric switcher -->
+      <div class="rb-metric-bar">
+        <div class="rb-segmented" role="tablist" aria-label="Tipo de RegiPuntos a analizar">
+          <button type="button"
+                  role="tab"
+                  [attr.aria-selected]="metricMode() === 'lifetime'"
+                  [class.is-active]="metricMode() === 'lifetime'"
+                  (click)="setMetricMode('lifetime')">
+            🌟 Históricos (acumulados)
+          </button>
+          <button type="button"
+                  role="tab"
+                  [attr.aria-selected]="metricMode() === 'current'"
+                  [class.is-active]="metricMode() === 'current'"
+                  (click)="setMetricMode('current')">
+            💎 Saldo actual
+          </button>
+        </div>
+        <p class="rb-metric-hint">
+          @if (metricMode() === 'lifetime') {
+            Mostrando <strong>puntos históricos</strong> (no bajan si la clienta ya canjeó descuentos).
+          } @else {
+            Mostrando <strong>saldo actual</strong> disponible (ya descontando canjes previos).
+          }
+        </p>
+      </div>
+    </header>
+
+    <!-- Scan / Loading Banner -->
+    @if (loadingClients()) {
+      <section class="rb-panel rb-status-panel" aria-live="polite">
+        <div class="rb-spinner" aria-hidden="true"></div>
+        <div>
+          <strong>Conectando con RegiPuntos...</strong>
+          <p>Obteniendo el directorio de clientas desde el servidor.</p>
+        </div>
+      </section>
+    } @else if (clientsError()) {
+      <section class="rb-panel rb-error-panel" role="alert">
+        <div>
+          <strong>No pudimos cargar las clientas</strong>
+          <p>{{ clientsError() }}</p>
+        </div>
+        <button type="button" class="rb-btn-primary" (click)="reloadAll()">Reintentar</button>
+      </section>
+    } @else {
+      <section class="rb-panel rb-progress-panel" aria-live="polite">
+        <div class="rb-progress-head">
+          <div class="rb-progress-copy">
+            @if (scanning()) {
+              <strong>Consultando RegiPuntos ({{ scanCompletedCount() }} / {{ scanTargetCount() }})...</strong>
+              <p>Cargando primero a las clientas con mayor historial de compra. Puedes ir explorando en vivo.</p>
+            } @else if (scanPaused()) {
+              <strong>Escaneo en pausa ({{ rows().length }} de {{ allClients().length }} clientas)</strong>
+              <p>Puedes reanudar cuando quieras para terminar de consultar el resto.</p>
+            } @else {
+              <strong>{{ rows().length }} clientas consultadas de {{ allClients().length }} en total</strong>
+              <p>
+                {{ clientsWithOrdersCount() }} con pedidos · {{ clientsWithoutOrdersCount() }} sin pedidos
+                @if (failedClientIds().length > 0) {
+                  · <span class="rb-warn-text">{{ failedClientIds().length }} con error de red</span>
+                }
+              </p>
+            }
+          </div>
+
+          <div class="rb-progress-actions">
+            @if (scanning()) {
+              <button type="button" class="rb-chip-btn" (click)="pauseScan()">⏸ Pausar</button>
+            } @else if (scanPaused()) {
+              <button type="button" class="rb-chip-btn is-accent" (click)="resumeScan()">▶ Reanudar</button>
+            }
+            @if (!scanning() && !scannedZeroOrderClients() && clientsWithoutOrdersCount() > 0) {
+              <button type="button" class="rb-chip-btn" (click)="scanWithoutOrders()">
+                + Escanear sin pedidos ({{ clientsWithoutOrdersCount() }})
+              </button>
+            }
+            @if (!scanning() && failedClientIds().length > 0) {
+              <button type="button" class="rb-chip-btn is-accent" (click)="retryFailed()">
+                Reintentar ({{ failedClientIds().length }})
+              </button>
+            }
+          </div>
+        </div>
+
+        @if (scanning() || scanPaused()) {
+          <div class="rb-progress-track" role="progressbar" [attr.aria-valuenow]="scanProgressPercent()" aria-valuemin="0" aria-valuemax="100">
+            <div class="rb-progress-fill" [style.width.%]="scanProgressPercent()"></div>
+          </div>
+        }
+      </section>
+
+      <!-- KPIs -->
+      <section class="rb-kpi-grid" aria-label="Resumen de RegiPuntos">
+        <article class="rb-kpi-card">
+          <span class="rb-kpi-label">Con RegiPuntos</span>
+          <strong class="rb-kpi-value">{{ stats().withPointsCount | number:'1.0-0' }}</strong>
+          <small>{{ stats().withPointsPercent }}% de {{ stats().loadedCount }} revisadas</small>
+        </article>
+
+        <article class="rb-kpi-card is-highlight">
+          <span class="rb-kpi-label">Máximo (#1)</span>
+          <strong class="rb-kpi-value">{{ stats().maxPoints | number:'1.0-0' }} <span class="rb-unit">pts</span></strong>
+          <small class="rb-truncate" [title]="stats().topClientName">👑 {{ stats().topClientName }}</small>
+        </article>
+
+        <article class="rb-kpi-card">
+          <span class="rb-kpi-label">Promedio / Mediana</span>
+          <strong class="rb-kpi-value">{{ stats().avgPoints | number:'1.0-0' }} <span class="rb-unit">pts</span></strong>
+          <small>Mediana (p50): {{ stats().p50 | number:'1.0-0' }} pts</small>
+        </article>
+
+        <article class="rb-kpi-card">
+          <span class="rb-kpi-label">Total acumulado</span>
+          <strong class="rb-kpi-value">{{ stats().totalPoints | number:'1.0-0' }}</strong>
+          <small>Canjeados: {{ stats().totalRedeemed | number:'1.0-0' }} pts</small>
+        </article>
+      </section>
+
+      <!-- Reference cutoffs / percentiles -->
+      @if (stats().withPointsCount > 0) {
+        <section class="rb-panel rb-cutoffs-strip" aria-label="Referencias de cortes">
+          <div class="rb-strip-head">
+            <h2>Cortes de referencia</h2>
+            <span>Útiles para decidir cuántas ganadoras entran por categoría</span>
+          </div>
+          <div class="rb-pill-row">
+            <div class="rb-stat-pill"><strong>Top 10</strong><span>≥ {{ stats().top10Cutoff | number:'1.0-0' }} pts</span></div>
+            <div class="rb-stat-pill"><strong>Top 20</strong><span>≥ {{ stats().top20Cutoff | number:'1.0-0' }} pts</span></div>
+            <div class="rb-stat-pill"><strong>Top 50</strong><span>≥ {{ stats().top50Cutoff | number:'1.0-0' }} pts</span></div>
+            <div class="rb-stat-pill is-lilac"><strong>p95 (Top 5%)</strong><span>{{ stats().p95 | number:'1.0-0' }} pts</span></div>
+            <div class="rb-stat-pill is-lilac"><strong>p90 (Top 10%)</strong><span>{{ stats().p90 | number:'1.0-0' }} pts</span></div>
+            <div class="rb-stat-pill is-lilac"><strong>p75 (Top 25%)</strong><span>{{ stats().p75 | number:'1.0-0' }} pts</span></div>
+          </div>
+        </section>
+      }
+
+      <!-- Distribution + Category Simulator -->
+      <section class="rb-two-col">
+        <!-- Real Distribution -->
+        <article class="rb-panel">
+          <div class="rb-section-head">
+            <div>
+              <p class="rb-eyebrow">Cómo están repartidos</p>
+              <h2>Distribución por rangos</h2>
+            </div>
+            @if (activeBucketKey()) {
+              <button type="button" class="rb-chip-btn is-accent" (click)="activeBucketKey.set(null)">
+                Quitar filtro ×
+              </button>
+            }
+          </div>
+
+          <p class="rb-section-hint">Toca un rango para filtrar la tabla de abajo y ver quiénes están ahí.</p>
+
+          <div class="rb-bars">
+            @for (bucket of distributionBuckets(); track bucket.key) {
+              <button type="button"
+                      class="rb-bar-row"
+                      [class.is-selected]="activeBucketKey() === bucket.key"
+                      (click)="toggleBucketFilter(bucket.key)">
+                <span class="rb-bar-label">{{ bucket.label }}</span>
+                <span class="rb-bar-track">
+                  <span class="rb-bar-fill" [style.width]="getBucketWidth(bucket.count)"></span>
+                </span>
+                <span class="rb-bar-count">
+                  <strong>{{ bucket.count }}</strong>
+                  <small>{{ bucket.percent }}%</small>
+                </span>
+              </button>
+            }
+          </div>
+
+          <!-- Current backend tiers info -->
+          <div class="rb-backend-tiers">
+            <p class="rb-mini-label">Niveles actuales configurados en sistema (históricos):</p>
+            <div class="rb-tier-badges">
+              <span class="rb-tier-pill is-diamond">💎 Diamante (300+): <strong>{{ backendTierCounts().diamante }}</strong></span>
+              <span class="rb-tier-pill is-rosegold">🌸 Rose Gold (100–299): <strong>{{ backendTierCounts().rosegold }}</strong></span>
+              <span class="rb-tier-pill is-pink">🎀 Pink (1–99): <strong>{{ backendTierCounts().pinkWithPoints }}</strong></span>
+            </div>
+          </div>
+
+          @if (rewards().length > 0) {
+            <div class="rb-backend-tiers">
+              <p class="rb-mini-label">Premios de canje activos hoy en la tienda:</p>
+              <div class="rb-tier-badges">
+                @for (rew of rewards(); track rew.id) {
+                  <span class="rb-reward-pill">{{ rew.icon || '🎁' }} {{ rew.name }} · <strong>{{ rew.pointsCost }} pts</strong></span>
+                }
+              </div>
+            </div>
+          }
+        </article>
+
+        <!-- Category Draft Simulator -->
+        <article class="rb-panel">
+          <div class="rb-section-head">
+            <div>
+              <p class="rb-eyebrow">Borrador interactivo</p>
+              <h2>Simulador de categorías</h2>
+            </div>
+            <div class="rb-sim-actions">
+              <button type="button" class="rb-chip-btn is-accent" (click)="autoSuggestThresholds()">
+                ✨ Sugerir cortes
+              </button>
+              <button type="button" class="rb-chip-btn" (click)="addDraftCategory()">
+                + Nivel
+              </button>
+            </div>
+          </div>
+
+          <p class="rb-section-hint">
+            Ajusta los puntos mínimos para ver cuántas ganadoras caen en cada nivel. Toca el conteo para filtrar la lista.
+          </p>
+
+          <div class="rb-sim-list">
+            @for (cat of sortedCategories(); track cat.id) {
+              <div class="rb-sim-card" [class.is-selected]="activeCategoryId() === cat.id">
+                <div class="rb-sim-row-top">
+                  <span class="rb-sim-emoji" aria-hidden="true">{{ cat.emoji }}</span>
+                  <input type="text"
+                         class="rb-sim-name-input"
+                         [ngModel]="cat.name"
+                         (ngModelChange)="updateCategoryName(cat.id, $event)"
+                         aria-label="Nombre borrador de categoría" />
+                  @if (draftCategories().length > 1) {
+                    <button type="button"
+                            class="rb-icon-remove"
+                            (click)="removeDraftCategory(cat.id)"
+                            aria-label="Eliminar categoría">×</button>
+                  }
+                </div>
+
+                <div class="rb-sim-row-bottom">
+                  <label class="rb-sim-min">
+                    <span>Mínimo</span>
+                    <input type="number"
+                           min="0"
+                           step="10"
+                           inputmode="numeric"
+                           [ngModel]="cat.minPoints"
+                           (ngModelChange)="updateCategoryMin(cat.id, $event)" />
+                    <small>pts</small>
+                  </label>
+
+                  <span class="rb-sim-range">{{ cat.rangeLabel }}</span>
+
+                  <button type="button"
+                          class="rb-sim-count-btn"
+                          [class.is-selected]="activeCategoryId() === cat.id"
+                          (click)="toggleCategoryFilter(cat.id)">
+                    <strong>{{ cat.count }}</strong>
+                    <span>{{ cat.count === 1 ? 'ganadora' : 'ganadoras' }}</span>
+                  </button>
+                </div>
+              </div>
+            }
+          </div>
+
+          @if (uncategorizedWithPointsCount() > 0) {
+            <p class="rb-uncat-note">
+              Además hay <strong>{{ uncategorizedWithPointsCount() }}</strong> clientas con puntos por debajo del corte mínimo.
+            </p>
+          }
+        </article>
+      </section>
+
+      <!-- Ranking List -->
+      <section class="rb-panel">
+        <div class="rb-section-head">
+          <div>
+            <p class="rb-eyebrow">Listado detallado</p>
+            <h2>Ranking de RegiPuntos ({{ filteredRows().length }})</h2>
+          </div>
+
+          @if (activeBucketKey() || activeCategoryId() !== null || search()) {
+            <button type="button" class="rb-chip-btn is-accent" (click)="clearQuickFilters()">
+              Limpiar filtros ×
+            </button>
+          }
+        </div>
+
+        <div class="rb-filter-bar">
+          <div class="rb-search-wrap">
+            <span aria-hidden="true">🔍</span>
+            <input type="search"
+                   class="rb-input"
+                   placeholder="Buscar clienta por nombre o teléfono..."
+                   aria-label="Buscar clienta"
+                   [ngModel]="search()"
+                   (ngModelChange)="search.set($event); visibleLimit.set(50)" />
+          </div>
+
+          <div class="rb-filter-controls">
+            <label class="rb-toggle-check">
+              <input type="checkbox"
+                     [ngModel]="onlyWithPoints()"
+                     (ngModelChange)="onlyWithPoints.set($event); visibleLimit.set(50)" />
+              <span>Solo con puntos &gt; 0</span>
+            </label>
+
+            <select class="rb-select"
+                    aria-label="Ordenar por"
+                    [ngModel]="sortBy()"
+                    (ngModelChange)="sortBy.set($event)">
+              <option value="points">Orden: RegiPuntos (métrica activa)</option>
+              <option value="lifetime">Orden: Puntos históricos ↓</option>
+              <option value="current">Orden: Saldo actual ↓</option>
+              <option value="spent">Orden: Total invertido ↓</option>
+              <option value="orders">Orden: Más pedidos ↓</option>
+            </select>
+          </div>
+        </div>
+
+        @if (visibleRows().length === 0) {
+          <div class="rb-empty">
+            <span aria-hidden="true">🎀</span>
+            <strong>No hay clientas con ese filtro</strong>
+            <p>Prueba limpiando la búsqueda o desmarcando "Solo con puntos &gt; 0".</p>
+          </div>
+        } @else {
+          <div class="rb-ranking-list">
+            @for (row of visibleRows(); track row.clientId) {
+              @let rank = getRowRank(row.clientId);
+              @let assignedCat = getAssignedCategory(row);
+              <article class="rb-rank-card" [class.is-top-three]="rank <= 3 && activePoints(row) > 0">
+                <div class="rb-rank-badge"
+                     [class.is-gold]="rank === 1 && activePoints(row) > 0"
+                     [class.is-rose]="rank === 2 && activePoints(row) > 0"
+                     [class.is-lilac]="rank === 3 && activePoints(row) > 0">
+                  #{{ rank }}
+                </div>
+
+                <div class="rb-rank-info">
+                  <div class="rb-rank-name-row">
+                    <a [routerLink]="['/admin/clients', row.clientId]" class="rb-client-link">{{ row.name }}</a>
+                    @if (assignedCat) {
+                      <span class="rb-cat-chip">{{ assignedCat.emoji }} {{ assignedCat.name }}</span>
+                    }
+                  </div>
+
+                  <p class="rb-rank-meta">
+                    <span>{{ row.ordersCount }} pedidos</span>
+                    <span>·</span>
+                    <span>{{ row.totalSpent | currency:'MXN':'symbol-narrow':'1.0-0' }} invertido</span>
+                    @if (row.tag && row.tag !== 'None') {
+                      <span>·</span>
+                      <span>{{ getTagLabel(row.tag) }}</span>
+                    }
+                    @if (row.lastAccrual) {
+                      <span>·</span>
+                      <span>Último abono: {{ row.lastAccrual | date:'d MMM y' }}</span>
+                    }
+                  </p>
+                </div>
+
+                <div class="rb-rank-points">
+                  <div class="rb-pts-main">
+                    <strong>{{ activePoints(row) | number:'1.0-0' }}</strong>
+                    <span>pts</span>
+                  </div>
+                  <div class="rb-pts-sub">
+                    @if (metricMode() === 'lifetime') {
+                      Actuales: {{ row.currentPoints | number:'1.0-0' }}
+                    } @else {
+                      Históricos: {{ row.lifetimePoints | number:'1.0-0' }}
+                    }
+                    @if (row.redeemedPoints > 0) {
+                      · Canjeó {{ row.redeemedPoints | number:'1.0-0' }}
+                    }
+                  </div>
+                </div>
+
+                <button type="button" class="rb-history-btn" (click)="openHistory(row)">
+                  Historial
+                </button>
+              </article>
+            }
+          </div>
+
+          @if (filteredRows().length > visibleRows().length) {
+            <div class="rb-load-more">
+              <button type="button" class="rb-btn-soft" (click)="showMoreRows()">
+                Mostrar 50 más ({{ filteredRows().length - visibleRows().length }} restantes)
+              </button>
+              <button type="button" class="rb-chip-btn" (click)="showAllRows()">
+                Ver todas
+              </button>
+            </div>
+          }
+        }
+      </section>
+    }
+  </div>
+</div>
+
+<!-- Modal / Sheet de Historial de RegiPuntos -->
+@if (selectedRow(); as active) {
+  <div class="rb-modal-backdrop" (click)="closeHistory()">
+    <section class="rb-modal-sheet"
+             role="dialog"
+             aria-modal="true"
+             [attr.aria-label]="'Historial de RegiPuntos de ' + active.name"
+             (click)="$event.stopPropagation()">
+      <div class="rb-modal-head">
+        <div>
+          <p class="rb-eyebrow">Historial de RegiPuntos</p>
+          <h3>{{ active.name }}</h3>
+        </div>
+        <button type="button" class="rb-modal-close" (click)="closeHistory()" aria-label="Cerrar historial">×</button>
+      </div>
+
+      <div class="rb-modal-kpis">
+        <div>
+          <span>Históricos</span>
+          <strong>{{ active.lifetimePoints | number:'1.0-0' }} pts</strong>
+        </div>
+        <div>
+          <span>Saldo actual</span>
+          <strong>{{ active.currentPoints | number:'1.0-0' }} pts</strong>
+        </div>
+        <div>
+          <span>Canjeados</span>
+          <strong>{{ active.redeemedPoints | number:'1.0-0' }} pts</strong>
+        </div>
+      </div>
+
+      @if (historyByYear().length > 0) {
+        <div class="rb-year-breakdown">
+          @for (yr of historyByYear(); track yr.year) {
+            <span class="rb-year-pill">
+              <strong>{{ yr.year }}:</strong> +{{ yr.earned | number:'1.0-0' }} ganados
+              @if (yr.redeemed > 0) {
+                / -{{ yr.redeemed | number:'1.0-0' }} canjeados
+              }
+              ({{ yr.count }} mov.)
+            </span>
+          }
+        </div>
+      }
+
+      <div class="rb-modal-body">
+        @if (historyLoading()) {
+          <div class="rb-history-loading">
+            <div class="rb-spinner" aria-hidden="true"></div>
+            <span>Cargando movimientos...</span>
+          </div>
+        } @else if (historyError()) {
+          <p class="rb-warn-text">{{ historyError() }}</p>
+        } @else if (historyItems().length === 0) {
+          <p class="rb-empty-inline">Esta clienta todavía no tiene movimientos registrados en su historial.</p>
+        } @else {
+          <ul class="rb-tx-list">
+            @for (tx of historyItems(); track tx.id) {
+              <li class="rb-tx-item">
+                <div>
+                  <p class="rb-tx-reason">{{ tx.reason }}</p>
+                  <small class="rb-tx-date">{{ tx.date | date:'d MMM y, h:mm a' }}</small>
+                </div>
+                <strong class="rb-tx-pts" [class.is-negative]="tx.points < 0">
+                  {{ tx.points > 0 ? '+' : '' }}{{ tx.points | number:'1.0-0' }} pts
+                </strong>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+
+      <div class="rb-modal-foot">
+        <a [routerLink]="['/admin/clients', active.clientId]" class="rb-btn-soft" (click)="closeHistory()">
+          Abrir perfil completo →
+        </a>
+        <button type="button" class="rb-btn-primary" (click)="closeHistory()">Listo</button>
+      </div>
+    </section>
+  </div>
+}

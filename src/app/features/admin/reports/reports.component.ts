@@ -10,11 +10,12 @@ import { EChartsOption } from 'echarts';
 import { gsap } from 'gsap';
 import { buildMessengerLink, buildPaymentReminderMessage } from '../../../core/utils/messenger.util';
 import { ColoniaMapReportComponent } from './colonia-map-report/colonia-map-report.component';
+import { OldOrdersReportComponent } from './old-orders-report.component';
 
 @Component({
   selector: 'app-reports',
   standalone: true,
-  imports: [CommonModule, FormsModule, CurrencyPipe, DecimalPipe, DatePipe, NgxEchartsDirective, ColoniaMapReportComponent],
+  imports: [CommonModule, FormsModule, CurrencyPipe, DecimalPipe, DatePipe, NgxEchartsDirective, ColoniaMapReportComponent, OldOrdersReportComponent],
   template: `
     <div class="space-y-6 pb-20">
       <!-- Header -->
@@ -90,7 +91,7 @@ import { ColoniaMapReportComponent } from './colonia-map-report/colonia-map-repo
           </div>
           <div class="shimmer h-96 rounded-3xl"></div>
         </div>
-      } @else if (data()) {
+      } @else if (data() || activeTab() === 'depuracion') {
         
         <!-- AI BRAIN BUTTON -->
         <div class="mb-6 flex justify-end animate-slide-in-right relative z-20">
@@ -678,6 +679,10 @@ import { ColoniaMapReportComponent } from './colonia-map-report/colonia-map-repo
           </app-colonia-map-report>
         }
 
+        @if (activeTab() === 'depuracion') {
+          <app-old-orders-report />
+        }
+
       } @else {
         <div class="card-coquette py-40 px-12 text-center animate-bounce-in bg-white/40 border-dashed border-2 border-pink-200">
           <div class="text-9xl mb-10 filter drop-shadow-2xl">📉</div>
@@ -927,7 +932,7 @@ export class ReportsComponent implements OnInit {
   closingGeminiModal = signal(false);
 
   selectedPeriodId = signal<number | undefined>(undefined);
-  activeTab = signal<'resumen' | 'financiero' | 'operativo' | 'clientes' | 'colonias' | 'porCobrar'>('resumen');
+  activeTab = signal<'resumen' | 'financiero' | 'operativo' | 'clientes' | 'colonias' | 'porCobrar' | 'depuracion'>('resumen');
 
   tabs = [
     { id: 'resumen', label: 'Resumen', icon: '💎' },
@@ -935,7 +940,8 @@ export class ReportsComponent implements OnInit {
     { id: 'operativo', label: 'Operativo', icon: '🚚' },
     { id: 'clientes', label: 'Clientes', icon: '👑' },
     { id: 'colonias', label: 'Mapa Colonias', icon: '🌸' },
-    { id: 'porCobrar', label: 'Por Cobrar', icon: '💸' }
+    { id: 'porCobrar', label: 'Por Cobrar', icon: '💸' },
+    { id: 'depuracion', label: 'Pedidos Antiguos', icon: '🧹' }
   ] as const;
 
   // ── Cuentas por cobrar ──
@@ -1027,7 +1033,7 @@ export class ReportsComponent implements OnInit {
 
     // Si llegamos desde el Dashboard (?tab=porCobrar) abrimos esa pestaña directo
     const tab = this.route.snapshot.queryParamMap.get('tab');
-    if (tab === 'porCobrar' || tab === 'financiero' || tab === 'operativo' || tab === 'clientes' || tab === 'resumen' || tab === 'colonias') {
+    if (tab === 'porCobrar' || tab === 'financiero' || tab === 'operativo' || tab === 'clientes' || tab === 'resumen' || tab === 'colonias' || tab === 'depuracion') {
       this.activeTab.set(tab as any);
     }
 

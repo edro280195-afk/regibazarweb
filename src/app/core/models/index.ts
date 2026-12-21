@@ -427,6 +427,23 @@ export interface LoyaltyRewardDto {
     icon?: string;
 }
 
+export interface LoyaltySummaryDto {
+    clientId: number;
+    clientName: string;
+    currentPoints: number;
+    lifetimePoints: number;
+    tier: string;
+    tierKey: 'diamante' | 'rosegold' | 'pink' | string;
+    lastAccrual?: string | null;
+}
+
+export interface LoyaltyTransactionDto {
+    id: number;
+    points: number;
+    reason: string;
+    date: string;
+}
+
 export type ClientAliasSource =
     | 'Unknown'
     | 'ManualConfirm'

@@ -18,7 +18,7 @@ import {
     ClientAliasDto, AddAliasRequest, MergeClientsRequest, DuplicateSuggestionDto,
     ClientMergeAuditDto,
     FacebookImportRow, FacebookImportPreviewResponse, FacebookImportApplyRow, FacebookImportApplyResponse,
-    LoyaltyRewardDto,
+    LoyaltyRewardDto, LoyaltySummaryDto, LoyaltyTransactionDto,
     InventoryBoxSummaryDto, InventoryBoxDto, CreateInventoryBoxDto,
     CreateInventoryItemDto, AdjustInventoryItemDto, TransferInventoryItemsDto,
     InventoryBarcodeMatchDto, CompleteInventoryCountDto,
@@ -527,12 +527,12 @@ export class ApiService {
     }
 
     // ── Loyalty ──
-    getLoyaltySummary(clientId: number): Observable<any> {
-        return this.http.get(`${this.base}/loyalty/${clientId}`);
+    getLoyaltySummary(clientId: number): Observable<LoyaltySummaryDto> {
+        return this.http.get<LoyaltySummaryDto>(`${this.base}/loyalty/${clientId}`);
     }
 
-    getLoyaltyHistory(clientId: number): Observable<any> {
-        return this.http.get(`${this.base}/loyalty/${clientId}/history`);
+    getLoyaltyHistory(clientId: number): Observable<LoyaltyTransactionDto[]> {
+        return this.http.get<LoyaltyTransactionDto[]>(`${this.base}/loyalty/${clientId}/history`);
     }
 
     adjustPoints(data: { clientId: number; points: number; reason: string }): Observable<any> {

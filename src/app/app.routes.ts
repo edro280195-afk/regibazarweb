@@ -130,6 +130,10 @@ export const routes: Routes = [
             {
                 path: 'raffles/:id',
                 loadComponent: () => import('./features/admin/raffles/raffle-detail/raffle-detail.component').then(m => m.RaffleDetailComponent)
+            },
+            {
+                path: 'muro-ganadoras',
+                loadComponent: () => import('./features/admin/winners-wall/regipuntos-explorer.component').then(m => m.RegipuntosExplorerComponent)
             }
         ]
     },
