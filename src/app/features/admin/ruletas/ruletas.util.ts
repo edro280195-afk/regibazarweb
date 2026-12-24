@@ -1,9 +1,8 @@
 import { OrderSummaryDto } from '../../../core/models';
 
-/** Tres ruletas de 20: la 0 lleva a las que más compraron, la 2 a las lugares 41-60. */
+/** Tres ruletas de 20: la 0 lleva a las que más compraron, la 2 a las del 41 al 60. */
 export const TAMANO_RULETA = 20;
 export const TOTAL_CLIENTAS = 60;
-export const GANADORAS_POR_RULETA = 3;
 
 export const RULETAS = [
     { nombre: 'Corona', rango: '1 al 20' },
@@ -11,7 +10,6 @@ export const RULETAS = [
     { nombre: 'Corazón', rango: '41 al 60' }
 ] as const;
 
-export type Lugar = 1 | 2 | 3;
 export type OrdenLugares = 'asc' | 'desc';
 
 export interface RuletaClienta {
@@ -28,13 +26,16 @@ export interface RuletaCandidata extends RuletaClienta {
 /** Resultado de un giro. `lugar` null = la clienta salió sin premio. */
 export interface RuletaSalida {
     clienteId: number;
-    lugar: Lugar | null;
+    lugar: number | null;
     fecha: string;
 }
 
 export interface RuletaJuego {
+    /** Total de giros: primero las que quedan fuera y al final las ganadoras. */
     giros: number;
-    premios: [string, string, string];
+    ganadoras: number;
+    /** Un premio por lugar. Puede traer más textos que ganadoras si se bajó la cantidad. */
+    premios: string[];
     salidas: RuletaSalida[];
 }
 
@@ -132,20 +133,46 @@ export function azar(n: number): number {
 }
 
 export function perdedorasDe(juego: RuletaJuego): number {
-    return Math.max(0, juego.giros - GANADORAS_POR_RULETA);
+    return Math.max(0, juego.giros - juego.ganadoras);
 }
 
 /** Qué se juega en el siguiente giro: null si la ruleta terminó; lugar null si la que salga queda fuera. */
-export function siguienteGiro(juego: RuletaJuego, orden: OrdenLugares): { numero: number; lugar: Lugar | null } | null {
+export function siguienteGiro(juego: RuletaJuego, orden: OrdenLugares): { numero: number; lugar: number | null } | null {
     const hechos = juego.salidas.length;
     if (hechos >= juego.giros) return null;
     if (hechos < perdedorasDe(juego)) return { numero: hechos + 1, lugar: null };
-    const libres = ([1, 2, 3] as Lugar[]).filter(l => !juego.salidas.some(s => s.lugar === l));
+    const libres = lugaresDe(juego).filter(l => !juego.salidas.some(s => s.lugar === l));
     return { numero: hechos + 1, lugar: orden === 'asc' ? libres[0] : libres[libres.length - 1] };
 }
 
-export function limitarGiros(giros: number): number {
-    return Math.min(TAMANO_RULETA, Math.max(GANADORAS_POR_RULETA, Math.round(giros) || GANADORAS_POR_RULETA));
+export function lugaresDe(juego: RuletaJuego): number[] {
+    return Array.from({ length: juego.ganadoras }, (_, i) => i + 1);
+}
+
+export function limitarGanadoras(ganadoras: number): number {
+    return Math.min(TAMANO_RULETA, Math.max(1, Math.round(ganadoras) || 1));
+}
+
+/** Nunca menos giros que ganadoras ni más que clientas en la ruleta. */
+export function limitarGiros(giros: number, ganadoras: number): number {
+    return Math.min(TAMANO_RULETA, Math.max(ganadoras, Math.round(giros) || ganadoras));
+}
+
+export function resumenGiros(juego: RuletaJuego): string {
+    const fuera = perdedorasDe(juego);
+    const ganan = juego.ganadoras === 1 ? '1 gana' : `${juego.ganadoras} ganan`;
+    return fuera ? `${fuera} ${fuera === 1 ? 'queda' : 'quedan'} fuera y ${ganan}` : `Nadie queda fuera, ${ganan}`;
+}
+
+const ABREVIADO = ['1er', '2do', '3er', '4to', '5to', '6to', '7mo', '8vo', '9no', '10mo'];
+const ORDINAL = ['Primer', 'Segundo', 'Tercer', 'Cuarto', 'Quinto', 'Sexto', 'Séptimo', 'Octavo', 'Noveno', 'Décimo'];
+
+export function nombreLugar(lugar: number): string {
+    return ABREVIADO[lugar - 1] ? `${ABREVIADO[lugar - 1]} lugar` : `Lugar ${lugar}`;
+}
+
+export function palabraLugar(lugar: number): string {
+    return ORDINAL[lugar - 1] ? `${ORDINAL[lugar - 1]} lugar` : `Lugar ${lugar}`;
 }
 
 const CONECTORES = new Set(['de', 'del', 'la', 'las', 'los', 'ma', 'ma.', 'maria', 'maría', 'y']);

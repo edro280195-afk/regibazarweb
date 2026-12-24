@@ -40,7 +40,7 @@ import { gsap } from 'gsap';
 
                 <a routerLink="/admin/ruletas" class="block rounded-[2rem] bg-pink-700 p-6 text-white shadow-xl">
                     <span class="block text-2xl font-black">Las 3 ruletas del top 60</span>
-                    <span class="mt-1 block font-semibold">Tus 60 mejores clientas de 2026, 3 ruletas y 9 ganadoras. Todas con la misma oportunidad.</span>
+                    <span class="mt-1 block font-semibold">Tus 60 mejores clientas de 2026, todas con la misma oportunidad. Tú eliges cuántas ganan.</span>
                 </a>
 
                 <!-- Quick Stats -->

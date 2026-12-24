@@ -1,12 +1,12 @@
 import {
-    PedidoParaRanking, RuletaJuego, azar, limitarGiros, limpiarNombre, nombreParaRebanada, pareceMostrador,
-    posiblesDuplicadas, rankearCompradoras, siguienteGiro
+    PedidoParaRanking, RuletaJuego, azar, limitarGanadoras, limitarGiros, limpiarNombre, nombreLugar, nombreParaRebanada,
+    palabraLugar, pareceMostrador, posiblesDuplicadas, rankearCompradoras, resumenGiros, siguienteGiro
 } from './ruletas.util';
 
 const pedido = (id: number, clientId: number, subtotal: number, extra: Partial<PedidoParaRanking> = {}): PedidoParaRanking => ({
     id, clientId, subtotal, clientName: `Clienta ${clientId}`, status: 'Delivered', createdAt: '2026-06-01T12:00:00Z', ...extra
 });
-const juego = (giros: number): RuletaJuego => ({ giros, premios: ['', '', ''], salidas: [] });
+const juego = (giros: number, ganadoras = 3): RuletaJuego => ({ giros, ganadoras, premios: [], salidas: [] });
 
 describe('rankearCompradoras', () => {
     it('ordena por dinero, no por número de pedidos', () => {
@@ -35,8 +35,8 @@ describe('rankearCompradoras', () => {
 });
 
 describe('siguienteGiro', () => {
-    const jugar = (giros: number, orden: 'asc' | 'desc') => {
-        const j = juego(giros);
+    const jugar = (giros: number, orden: 'asc' | 'desc', ganadoras = 3) => {
+        const j = juego(giros, ganadoras);
         const lugares: (number | null)[] = [];
         for (let s = siguienteGiro(j, orden); s; s = siguienteGiro(j, orden)) {
             lugares.push(s.lugar);
@@ -53,7 +53,24 @@ describe('siguienteGiro', () => {
     it('con 3 giros todas ganan y con 20 se vacía la ruleta', () => {
         expect(jugar(3, 'asc')).toEqual([1, 2, 3]);
         expect(jugar(20, 'desc').length).toBe(20);
-        expect([1, 3, 10, 99, NaN].map(limitarGiros)).toEqual([3, 3, 10, 20, 3]);
+        expect([1, 3, 10, 99, NaN].map(g => limitarGiros(g, 3))).toEqual([3, 3, 10, 20, 3]);
+    });
+
+    it('respeta la cantidad de ganadoras de cada ruleta', () => {
+        expect(jugar(8, 'desc', 5)).toEqual([null, null, null, 5, 4, 3, 2, 1]);
+        expect(jugar(4, 'asc', 1)).toEqual([null, null, null, 1]);
+        expect(jugar(1, 'desc', 1)).toEqual([1]);
+        expect(jugar(20, 'desc', 20)).toEqual(Array.from({ length: 20 }, (_, i) => 20 - i));
+        expect([0, 1, 7, 99, NaN].map(limitarGanadoras)).toEqual([1, 1, 7, 20, 1]);
+        expect(limitarGiros(10, 12)).toBe(12);
+    });
+
+    it('explica los giros y nombra los lugares', () => {
+        expect(resumenGiros(juego(10))).toBe('7 quedan fuera y 3 ganan');
+        expect(resumenGiros(juego(2, 1))).toBe('1 queda fuera y 1 gana');
+        expect(resumenGiros(juego(5, 5))).toBe('Nadie queda fuera, 5 ganan');
+        expect([1, 4, 10, 11].map(nombreLugar)).toEqual(['1er lugar', '4to lugar', '10mo lugar', 'Lugar 11']);
+        expect([3, 7, 12].map(palabraLugar)).toEqual(['Tercer lugar', 'Séptimo lugar', 'Lugar 12']);
     });
 });
 

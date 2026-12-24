@@ -1,15 +1,18 @@
-import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, inject, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, afterRenderEffect, computed, inject, output, signal, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import confetti from 'canvas-confetti';
 import { RuletasService } from '../../../core/services/ruletas.service';
 import { EntradaRueda, RuletaRuedaComponent } from './ruleta-rueda.component';
 import { RuletasSonido } from './ruletas-sonido';
-import { Lugar, RULETAS, RuletaClienta, TAMANO_RULETA, limitarGiros, nombreCorto, nombreParaRebanada, perdedorasDe, siguienteGiro } from './ruletas.util';
+import {
+    RULETAS, RuletaClienta, TAMANO_RULETA, limitarGiros, lugaresDe, nombreCorto, nombreLugar, nombreParaRebanada, palabraLugar,
+    resumenGiros, siguienteGiro
+} from './ruletas.util';
 
 type Vista = 'portada' | 'lista' | 'ruleta' | 'final';
 
 interface Revelacion {
-    lugar: Lugar;
+    lugar: number;
     nombre: string;
     numero: number;
     premio: string;
@@ -32,9 +35,10 @@ export class RuletasShowComponent implements OnDestroy {
     readonly salir = output<void>();
 
     readonly ruletas = RULETAS;
-    readonly lugares: Lugar[] = [1, 2, 3];
-    readonly nombreLugar = ['', '1er lugar', '2do lugar', '3er lugar'];
-    readonly palabraLugar = ['', 'Primer lugar', 'Segundo lugar', 'Tercer lugar'];
+    readonly maximo = TAMANO_RULETA;
+    readonly nombreLugar = nombreLugar;
+    readonly palabraLugar = palabraLugar;
+    readonly resumen = resumenGiros;
     readonly destellos = Array.from({ length: 16 }, (_, i) => ({ left: (i * 61 + 7) % 96, top: (i * 37 + 16) % 74, lado: 14 + i * 7 % 26, retraso: -i * 0.43 }));
 
     readonly estado = this.rifa.estado;
@@ -55,6 +59,7 @@ export class RuletasShowComponent implements OnDestroy {
     private readonly ocultaRueda = signal(false);
 
     private readonly rueda = viewChild(RuletaRuedaComponent);
+    private readonly podio = viewChild<ElementRef<HTMLElement>>('podio');
     private readonly dialogo = viewChild.required<ElementRef<HTMLDialogElement>>('dialogo');
     private readonly sonido = new RuletasSonido();
     private readonly calma = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -65,8 +70,10 @@ export class RuletasShowComponent implements OnDestroy {
     readonly juego = computed(() => this.estado().ruletas[this.actual()]);
     readonly salidas = computed(() => this.juego().salidas.slice(0, this.ocultaTablero() ? -1 : undefined));
     readonly turno = computed(() => siguienteGiro({ ...this.juego(), salidas: this.salidas() }, this.estado().orden));
-    readonly perdedoras = computed(() => perdedorasDe(this.juego()));
     readonly quedan = computed(() => TAMANO_RULETA - this.salidas().length);
+    /** Lugares por ruleta, según cuántas ganan en cada una. */
+    readonly lugares = computed(() => this.estado().ruletas.map(lugaresDe));
+    readonly porGanar = computed(() => this.estado().ruletas.reduce((s, r) => s + r.ganadoras, 0));
     readonly total = computed(() => this.estado().ruletas.reduce((s, r) => s + r.salidas.filter(x => x.lugar).length, 0));
 
     readonly entradas = computed<EntradaRueda[]>(() => {
@@ -79,6 +86,7 @@ export class RuletasShowComponent implements OnDestroy {
     constructor() {
         this.sonido.activo = this.estado().sonido;
         document.addEventListener('visibilitychange', this.alVolver);
+        afterRenderEffect(() => this.enfocarLugar());
     }
 
     ngOnDestroy(): void {
@@ -102,13 +110,13 @@ export class RuletasShowComponent implements OnDestroy {
     }
 
     /** Lugar ganado, 0 si salió sin premio, null si sigue en juego. */
-    resultado(ruleta: number, id: number): Lugar | 0 | null {
+    resultado(ruleta: number, id: number): number | null {
         const salidas = ruleta === this.actual() ? this.salidas() : this.estado().ruletas[ruleta].salidas;
         const salida = salidas.find(s => s.clienteId === id);
         return salida ? salida.lugar ?? 0 : null;
     }
 
-    ganadora(ruleta: number, lugar: Lugar): RuletaClienta | undefined {
+    ganadora(ruleta: number, lugar: number): RuletaClienta | undefined {
         const salidas = ruleta === this.actual() ? this.salidas() : this.estado().ruletas[ruleta].salidas;
         const salida = salidas.find(s => s.lugar === lugar);
         return salida && this.estado().clientas.find(c => c.id === salida.clienteId);
@@ -116,7 +124,7 @@ export class RuletasShowComponent implements OnDestroy {
 
     cambiarGiros(paso: number): void {
         if (this.juego().salidas.length || this.ocupado()) return;
-        this.rifa.actualizarRuleta(this.actual(), { giros: limitarGiros(this.juego().giros + paso) });
+        this.rifa.actualizarRuleta(this.actual(), { giros: limitarGiros(this.juego().giros + paso, this.juego().ganadoras) });
     }
 
     alternarSonido(): void {
@@ -128,8 +136,8 @@ export class RuletasShowComponent implements OnDestroy {
     async abrirTelon(): Promise<void> {
         if (this.ocupado()) return;
         this.sonido.preparar();
-        void this.mantenerPantalla();
         this.vista.set('lista');
+        void this.mantenerPantalla();
         await this.mover(true);
     }
 
@@ -234,10 +242,10 @@ export class RuletasShowComponent implements OnDestroy {
     cerrarDialogo(): void { this.dialogo().nativeElement.close(); }
 
     async copiarGanadoras(): Promise<void> {
-        const texto = this.ruletas.map((r, i) => [`Ruleta ${r.nombre} (${r.rango})`, ...this.lugares.map(l => {
+        const texto = this.ruletas.map((r, i) => [`Ruleta ${r.nombre} (${r.rango})`, ...this.lugares()[i].map(l => {
             const g = this.ganadora(i, l);
-            const premio = this.estado().ruletas[i].premios[l - 1].trim();
-            return `${this.nombreLugar[l]}: ${g?.nombre ?? 'por salir'}${premio ? ` - ${premio}` : ''}`;
+            const premio = this.estado().ruletas[i].premios[l - 1]?.trim();
+            return `${nombreLugar(l)}: ${g?.nombre ?? 'por salir'}${premio ? ` - ${premio}` : ''}`;
         })].join('\n')).join('\n\n');
         try {
             await navigator.clipboard.writeText(texto);
@@ -254,6 +262,18 @@ export class RuletasShowComponent implements OnDestroy {
         return i < 0 ? 2 : i;
     }
 
+    /** Con más de 3 lugares el podio se desliza: deja a la vista el que se está jugando. */
+    private enfocarLugar(): void {
+        const podio = this.podio()?.nativeElement;
+        if (!this.turno() || !podio) return;
+        const li = podio.querySelector<HTMLElement>('.sigue') ?? (podio.firstElementChild as HTMLElement | null);
+        if (!li) return;
+        podio.scrollTo({
+            left: li.offsetLeft - (podio.clientWidth - li.offsetWidth) / 2, top: li.offsetTop - (podio.clientHeight - li.offsetHeight) / 2,
+            behavior: this.calma ? 'auto' : 'smooth'
+        });
+    }
+
     private mostrarTodo(): void {
         this.ocultaTablero.set(false);
         this.ocultaRueda.set(false);
@@ -265,13 +285,13 @@ export class RuletasShowComponent implements OnDestroy {
         await espera(this.calma ? 30 : 1500);
     }
 
-    private revelar(c: RuletaClienta, lugar: Lugar): void {
+    private revelar(c: RuletaClienta, lugar: number): void {
         const nombre = this.nombre(c);
         const larga = Math.max(...nombre.split(' ').map(p => p.length));
         let n = 0;
         this.revelada.set({
             lugar, nombre, numero: this.numeroDe(c),
-            premio: this.juego().premios[lugar - 1].trim(),
+            premio: this.juego().premios[lugar - 1]?.trim() ?? '',
             palabras: nombre.split(' ').map(p => [...p].map(letra => ({ letra, retraso: `${(0.35 + ++n * 0.045).toFixed(2)}s` }))),
             tamano: `min(${nombre.length > 24 ? 'clamp(36px,8vw,92px)' : 'clamp(48px,11.5vw,132px)'}, ${Math.floor(88 / (larga * 0.6))}vw)`
         });

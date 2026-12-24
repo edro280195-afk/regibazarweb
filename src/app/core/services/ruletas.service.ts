@@ -27,7 +27,7 @@ const PAGINA = 1000;
 function estadoInicial(): RuletasEstado {
     return {
         v: 1, anio: 2026, cerradaEn: null, clientas: [], excluidas: [],
-        ruletas: [0, 1, 2].map(() => ({ giros: 10, premios: ['', '', ''], salidas: [] })),
+        ruletas: [0, 1, 2].map(() => ({ giros: 10, ganadoras: 3, premios: [], salidas: [] })),
         orden: 'desc', ritmo: 'show', nombre: 'completo', numeros: true, sonido: true
     };
 }
@@ -121,7 +121,9 @@ export class RuletasService {
         const base = estadoInicial();
         try {
             const guardado = JSON.parse(localStorage.getItem(LLAVE) ?? 'null') as RuletasEstado | null;
-            return guardado?.v === 1 && guardado.ruletas?.length === 3 ? { ...base, ...guardado } : base;
+            if (guardado?.v !== 1 || guardado.ruletas?.length !== 3) return base;
+            // Lo guardado antes de poder elegir cuántas ganan no trae `ganadoras`: eran 3.
+            return { ...base, ...guardado, ruletas: guardado.ruletas.map((r, i) => ({ ...base.ruletas[i], ...r })) };
         } catch {
             return base;
         }

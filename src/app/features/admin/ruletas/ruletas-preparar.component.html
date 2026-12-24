@@ -11,26 +11,31 @@
 
   @if (giros()) {
     <section class="caja resultados">
-      <div><h2>Ya hay {{ giros() }} giros guardados</h2><p>Si eran de ensayo, bórralos antes de la rifa real. La lista, los premios y los giros configurados se quedan.</p></div>
+      <div><h2>Ya hay {{ giros() }} giros guardados</h2><p>Si eran de ensayo, bórralos antes de la rifa real. Para cambiar ganadoras, giros o premios de una ruleta que ya giró también hay que borrarlos. La lista y lo que configuraste se quedan.</p></div>
       <button type="button" class="suave" (click)="borrarResultados()">{{ confirmaBorrar() ? 'Sí, borrar los resultados' : 'Borrar resultados' }}</button>
     </section>
   }
 
   <section class="caja">
-    <h2>Premios y giros</h2>
+    <h2>Ganadoras, giros y premios</h2>
     <div class="trio">
       @for (r of ruletas; track i; let i = $index) {
         <fieldset [disabled]="estado().ruletas[i].salidas.length > 0">
           <legend>Ruleta {{ r.nombre }} <span>{{ r.rango }}</span></legend>
-          @for (l of nombreLugar; track j; let j = $index) {
-            <label [attr.for]="'premio-' + i + '-' + j">{{ l }}</label>
-            <input type="text" maxlength="60" autocomplete="off" placeholder="Escribe el premio" [id]="'premio-' + i + '-' + j" [value]="estado().ruletas[i].premios[j]" (change)="cambiarPremio(i, j, $any($event.target).value)">
-          }
           <div class="giros">
-            <button type="button" (click)="cambiarGiros(i, -1)" [disabled]="estado().ruletas[i].giros <= 3" aria-label="Un giro menos">−</button>
-            <div><strong>{{ estado().ruletas[i].giros }} giros</strong><span>{{ estado().ruletas[i].giros > 3 ? (estado().ruletas[i].giros - 3) + ' fuera, 3 ganan' : 'Sin eliminadas, 3 ganan' }}</span></div>
-            <button type="button" (click)="cambiarGiros(i, 1)" [disabled]="estado().ruletas[i].giros >= 20" aria-label="Un giro más">+</button>
+            <button type="button" (click)="cambiarGanadoras(i, -1)" [disabled]="estado().ruletas[i].ganadoras <= 1" [attr.aria-label]="'Una ganadora menos en ' + r.nombre">−</button>
+            <div aria-live="polite"><strong>{{ estado().ruletas[i].ganadoras }} {{ estado().ruletas[i].ganadoras === 1 ? 'ganadora' : 'ganadoras' }}</strong></div>
+            <button type="button" (click)="cambiarGanadoras(i, 1)" [disabled]="estado().ruletas[i].ganadoras >= maximo" [attr.aria-label]="'Una ganadora más en ' + r.nombre">+</button>
           </div>
+          <div class="giros">
+            <button type="button" (click)="cambiarGiros(i, -1)" [disabled]="estado().ruletas[i].giros <= estado().ruletas[i].ganadoras" [attr.aria-label]="'Un giro menos en ' + r.nombre">−</button>
+            <div aria-live="polite"><strong>{{ estado().ruletas[i].giros }} {{ estado().ruletas[i].giros === 1 ? 'giro' : 'giros' }}</strong><span>{{ resumen(estado().ruletas[i]) }}</span></div>
+            <button type="button" (click)="cambiarGiros(i, 1)" [disabled]="estado().ruletas[i].giros >= maximo" [attr.aria-label]="'Un giro más en ' + r.nombre">+</button>
+          </div>
+          @for (l of lugares(estado().ruletas[i]); track l) {
+            <label [attr.for]="'premio-' + i + '-' + l">Premio del {{ nombreLugar(l).toLowerCase() }}</label>
+            <input type="text" maxlength="60" autocomplete="off" placeholder="Escribe el premio" [id]="'premio-' + i + '-' + l" [value]="premio(i, l)" (change)="cambiarPremio(i, l, $any($event.target).value)">
+          }
         </fieldset>
       }
     </div>
@@ -39,8 +44,8 @@
   <section class="caja">
     <h2>Cómo se ve el show</h2>
     <div class="opciones">
-      <fieldset><legend>Entre las 3 ganadoras, sale primero</legend><div class="seg">
-        <button type="button" [attr.aria-pressed]="estado().orden === 'desc'" [disabled]="giros() > 0" (click)="opcion({ orden: 'desc' })">El 3er lugar</button>
+      <fieldset><legend>Entre las ganadoras, sale primero</legend><div class="seg">
+        <button type="button" [attr.aria-pressed]="estado().orden === 'desc'" [disabled]="giros() > 0" (click)="opcion({ orden: 'desc' })">El último lugar</button>
         <button type="button" [attr.aria-pressed]="estado().orden === 'asc'" [disabled]="giros() > 0" (click)="opcion({ orden: 'asc' })">El 1er lugar</button></div></fieldset>
       <fieldset><legend>Ritmo</legend><div class="seg">
         <button type="button" [attr.aria-pressed]="estado().ritmo === 'show'" (click)="opcion({ ritmo: 'show' })">Show</button>

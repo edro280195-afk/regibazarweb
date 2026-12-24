@@ -3,7 +3,8 @@ import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { RuletasEstado, RuletasService } from '../../../core/services/ruletas.service';
 import {
-    RULETAS, RuletaCandidata, RuletaClienta, TAMANO_RULETA, TOTAL_CLIENTAS, limitarGiros, pareceMostrador, posiblesDuplicadas
+    RULETAS, RuletaCandidata, RuletaClienta, TAMANO_RULETA, TOTAL_CLIENTAS, limitarGanadoras, limitarGiros, lugaresDe,
+    nombreLugar, pareceMostrador, posiblesDuplicadas, resumenGiros
 } from './ruletas.util';
 
 /** Pantalla privada: arma la lista de las 60, premios y giros. Aquí sí se ven montos. */
@@ -19,7 +20,10 @@ export class RuletasPrepararComponent {
     readonly iniciar = output<void>();
 
     readonly ruletas = RULETAS;
-    readonly nombreLugar = ['1er lugar', '2do lugar', '3er lugar'];
+    readonly maximo = TAMANO_RULETA;
+    readonly lugares = lugaresDe;
+    readonly nombreLugar = nombreLugar;
+    readonly resumen = resumenGiros;
     readonly mostrador = pareceMostrador;
     readonly estado = this.rifa.estado;
     readonly cargando = signal(false);
@@ -37,7 +41,7 @@ export class RuletasPrepararComponent {
     readonly siguientes = computed(() => (this.cerrada() ? [] : this.elegibles().slice(TOTAL_CLIENTAS, TOTAL_CLIENTAS + 5)));
     readonly duplicadas = computed(() => (this.cerrada() ? [] : posiblesDuplicadas(this.elegibles())));
     readonly completa = computed(() => this.lista().length === TOTAL_CLIENTAS);
-    readonly sinPremio = computed(() => this.estado().ruletas.flatMap(r => r.premios).filter(p => !p.trim()).length);
+    readonly sinPremio = computed(() => this.estado().ruletas.flatMap(r => lugaresDe(r).filter(l => !r.premios[l - 1]?.trim())).length);
 
     constructor() {
         if (!this.cerrada()) void this.cargar();
@@ -67,14 +71,24 @@ export class RuletasPrepararComponent {
 
     regresar(id: number): void { this.rifa.actualizar({ excluidas: this.estado().excluidas.filter(x => x !== id) }); }
 
+    premio(ruleta: number, lugar: number): string { return this.estado().ruletas[ruleta].premios[lugar - 1] ?? ''; }
+
     cambiarPremio(ruleta: number, lugar: number, texto: string): void {
-        const premios = [...this.estado().ruletas[ruleta].premios] as [string, string, string];
-        premios[lugar] = texto;
+        const antes = this.estado().ruletas[ruleta].premios;
+        const premios = Array.from({ length: Math.max(antes.length, lugar) }, (_, i) => (i === lugar - 1 ? texto : antes[i] ?? ''));
         this.rifa.actualizarRuleta(ruleta, { premios });
     }
 
     cambiarGiros(ruleta: number, paso: number): void {
-        this.rifa.actualizarRuleta(ruleta, { giros: limitarGiros(this.estado().ruletas[ruleta].giros + paso) });
+        const { giros, ganadoras } = this.estado().ruletas[ruleta];
+        this.rifa.actualizarRuleta(ruleta, { giros: limitarGiros(giros + paso, ganadoras) });
+    }
+
+    /** Los giros se respetan; solo suben si ya no alcanzan para todas las ganadoras. */
+    cambiarGanadoras(ruleta: number, paso: number): void {
+        const juego = this.estado().ruletas[ruleta];
+        const ganadoras = limitarGanadoras(juego.ganadoras + paso);
+        this.rifa.actualizarRuleta(ruleta, { ganadoras, giros: limitarGiros(juego.giros, ganadoras) });
     }
 
     opcion(cambio: Partial<RuletasEstado>): void { this.rifa.actualizar(cambio); }
