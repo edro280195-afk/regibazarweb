@@ -38,6 +38,11 @@ import { gsap } from 'gsap';
                     </button>
                 </div>
 
+                <a routerLink="/admin/ruletas" class="card-coquette block rounded-[2rem] bg-gradient-to-r from-pink-700 to-pink-600 p-6 text-white shadow-xl">
+                    <span class="block text-2xl font-black">Las 3 ruletas del top 60</span>
+                    <span class="mt-1 block font-semibold">Tus 60 mejores clientas de 2026, 3 ruletas y 9 ganadoras. Todas con la misma oportunidad.</span>
+                </a>
+
                 <!-- Quick Stats -->
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-6 animate-slide-up">
                     <div class="card-coquette bg-white/40 backdrop-blur-md p-6 border-white/60 flex items-center gap-5 group hover:bg-pink-50/50 transition-colors">

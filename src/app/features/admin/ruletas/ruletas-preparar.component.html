@@ -1,0 +1,102 @@
+<div class="prep">
+  <header>
+    <a routerLink="/admin/raffles">Volver a Sorteos</a>
+    <h1>Prepara las 3 ruletas</h1>
+    <p>Esta pantalla es privada: aquí se ven montos. Prepárala en el mismo celular o computadora con el que vas a transmitir, porque la lista y los resultados se guardan en ese aparato.</p>
+  </header>
+
+  @if (!rifa.seGuarda()) {
+    <p class="aviso fuerte" role="alert">Este navegador no está guardando la rifa. Sal del modo privado antes de empezar, o perderás los resultados si se recarga.</p>
+  }
+
+  @if (giros()) {
+    <section class="caja resultados">
+      <div><h2>Ya hay {{ giros() }} giros guardados</h2><p>Si eran de ensayo, bórralos antes de la rifa real. La lista, los premios y los giros configurados se quedan.</p></div>
+      <button type="button" class="suave" (click)="borrarResultados()">{{ confirmaBorrar() ? 'Sí, borrar los resultados' : 'Borrar resultados' }}</button>
+    </section>
+  }
+
+  <section class="caja">
+    <h2>Premios y giros</h2>
+    <div class="trio">
+      @for (r of ruletas; track i; let i = $index) {
+        <fieldset [disabled]="estado().ruletas[i].salidas.length > 0">
+          <legend>Ruleta {{ r.nombre }} <span>{{ r.rango }}</span></legend>
+          @for (l of nombreLugar; track j; let j = $index) {
+            <label [attr.for]="'premio-' + i + '-' + j">{{ l }}</label>
+            <input type="text" maxlength="60" autocomplete="off" placeholder="Escribe el premio" [id]="'premio-' + i + '-' + j" [value]="estado().ruletas[i].premios[j]" (change)="cambiarPremio(i, j, $any($event.target).value)">
+          }
+          <div class="giros">
+            <button type="button" (click)="cambiarGiros(i, -1)" [disabled]="estado().ruletas[i].giros <= 3" aria-label="Un giro menos">−</button>
+            <div><strong>{{ estado().ruletas[i].giros }} giros</strong><span>{{ estado().ruletas[i].giros > 3 ? (estado().ruletas[i].giros - 3) + ' fuera, 3 ganan' : 'Sin eliminadas, 3 ganan' }}</span></div>
+            <button type="button" (click)="cambiarGiros(i, 1)" [disabled]="estado().ruletas[i].giros >= 20" aria-label="Un giro más">+</button>
+          </div>
+        </fieldset>
+      }
+    </div>
+  </section>
+
+  <section class="caja">
+    <h2>Cómo se ve el show</h2>
+    <div class="opciones">
+      <fieldset><legend>Entre las 3 ganadoras, sale primero</legend><div class="seg">
+        <button type="button" [attr.aria-pressed]="estado().orden === 'desc'" [disabled]="giros() > 0" (click)="opcion({ orden: 'desc' })">El 3er lugar</button>
+        <button type="button" [attr.aria-pressed]="estado().orden === 'asc'" [disabled]="giros() > 0" (click)="opcion({ orden: 'asc' })">El 1er lugar</button></div></fieldset>
+      <fieldset><legend>Ritmo</legend><div class="seg">
+        <button type="button" [attr.aria-pressed]="estado().ritmo === 'show'" (click)="opcion({ ritmo: 'show' })">Show</button>
+        <button type="button" [attr.aria-pressed]="estado().ritmo === 'rapido'" (click)="opcion({ ritmo: 'rapido' })">Rápido, para ensayar</button></div></fieldset>
+      <fieldset><legend>Nombres en pantalla</legend><div class="seg">
+        <button type="button" [attr.aria-pressed]="estado().nombre === 'completo'" (click)="opcion({ nombre: 'completo' })">Completos</button>
+        <button type="button" [attr.aria-pressed]="estado().nombre === 'corto'" (click)="opcion({ nombre: 'corto' })">Nombre e inicial</button></div></fieldset>
+      <fieldset><legend>Número de lugar del 1 al 60</legend><div class="seg">
+        <button type="button" [attr.aria-pressed]="estado().numeros" (click)="opcion({ numeros: true })">Se ve</button>
+        <button type="button" [attr.aria-pressed]="!estado().numeros" (click)="opcion({ numeros: false })">Oculto</button></div></fieldset>
+    </div>
+  </section>
+
+  <section class="caja">
+    <div class="titulo"><h2>Las 60 que más compraron en {{ estado().anio }}</h2>
+      @if (cerrada()) {
+        @if (!giros()) {<button type="button" class="suave" (click)="rehacerLista()">Volver a hacer la lista</button>}
+      } @else {<button type="button" class="suave" (click)="cargar()" [disabled]="cargando()">Actualizar</button>}
+    </div>
+    <p>Dinero en pedidos entregados, sin envío, con descuentos ya restados y sin tandas.
+      @if (cerrada()) {Lista cerrada el {{ estado().cerradaEn | date: 'd/MM/y, h:mm a' }}; ya no cambia.}
+      @else if (pedidos()) {Salió de {{ pedidos() | number }} pedidos.}</p>
+
+    @if (cargando()) {<p class="aviso" role="status">{{ avance() }}. Puede tardar un minuto si el servidor estaba dormido.</p>}
+    @if (error()) {<p class="aviso fuerte" role="alert">{{ error() }}</p>}
+    @if (!cargando() && !error() && !completa()) {<p class="aviso fuerte" role="alert">Solo hay {{ lista().length }} clientas con compras entregadas. Se necesitan 60 para llenar las tres ruletas.</p>}
+
+    @if (duplicadas().length) {
+      <div class="aviso">
+        <strong>Revisa estas posibles duplicadas.</strong> Si son la misma persona, únelas en <a routerLink="/admin/clients/duplicates">Clientas duplicadas</a> y luego toca Actualizar.
+        <ul>@for (g of duplicadas(); track $index) {<li>@for (c of g; track c.id; let ultima = $last) {{{ c.nombre }} ({{ c.compras | currency: 'MXN' : 'symbol-narrow' : '1.0-0' }}){{ ultima ? '' : ' y ' }}}</li>}</ul>
+      </div>
+    }
+
+    @if (lista().length) {
+      <div class="trio">
+        @for (r of ruletas; track i; let i = $index) {
+          <div class="columna"><h3>{{ r.nombre }} <span>{{ r.rango }}</span></h3>
+            <ol>@for (c of tramo(i); track c.id; let k = $index) {
+              <li [class.dudosa]="mostrador(c.nombre)"><b>{{ i * 20 + k + 1 }}</b>
+                <div><a [routerLink]="['/admin/clients', c.id]">{{ c.nombre }}</a><small>{{ c.compras | currency: 'MXN' : 'symbol-narrow' : '1.0-0' }} en {{ c.pedidos }} {{ c.pedidos === 1 ? 'pedido' : 'pedidos' }}@if (mostrador(c.nombre)) {. ¿Es venta de mostrador?}</small></div>
+                @if (!cerrada()) {<button type="button" (click)="quitar(c.id)" [attr.aria-label]="'Quitar a ' + c.nombre">Quitar</button>}
+              </li>
+            }</ol></div>
+        }
+      </div>
+    }
+    @if (siguientes().length) {<p><strong>Siguen en la fila:</strong> @for (c of siguientes(); track c.id; let ultima = $last) {{{ c.nombre }} ({{ c.compras | currency: 'MXN' : 'symbol-narrow' : '1.0-0' }}){{ ultima ? '.' : ', ' }}}</p>}
+    @if (!cerrada() && quitadas().length) {
+      <p><strong>Quitadas:</strong></p>
+      <div class="chips">@for (c of quitadas(); track c.id) {<button type="button" class="suave" (click)="regresar(c.id)">Regresar a {{ c.nombre }}</button>}</div>
+    }
+  </section>
+
+  <footer>
+    @if (sinPremio()) {<p>{{ sinPremio() === 1 ? 'Falta 1 premio por escribir.' : 'Faltan ' + sinPremio() + ' premios por escribir.' }}</p>}
+    <button type="button" class="ir" (click)="abrirShow()" [disabled]="!completa() || cargando()">{{ cerrada() ? 'Abrir el show' : 'Cerrar la lista y abrir el show' }}</button>
+  </footer>
+</div>

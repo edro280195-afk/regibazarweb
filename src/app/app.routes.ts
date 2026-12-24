@@ -11,6 +11,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/client/tanda-view/tanda-view.component').then(m => m.TandaViewComponent)
     },
     {
+        // Fuera del layout admin para que el show ocupe toda la pantalla; exige la misma sesión.
+        path: 'admin/ruletas',
+        loadComponent: () => import('./features/admin/ruletas/ruletas.component').then(m => m.RuletasComponent),
+        canActivate: [authGuard]
+    },
+    {
         path: 'admin',
         loadComponent: () => import('./features/admin/layout/layout.component').then(m => m.LayoutComponent),
         canActivate: [authGuard],

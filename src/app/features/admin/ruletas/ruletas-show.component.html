@@ -1,0 +1,145 @@
+<svg width="0" height="0" class="defs" aria-hidden="true"><defs>
+  <linearGradient id="rau" x2="0" y2="1"><stop stop-color="#fff3cf"/><stop offset=".45" stop-color="#f0be5b"/><stop offset="1" stop-color="#b57a1d"/></linearGradient>
+  <linearGradient id="rsat" x2="0" y2="1"><stop stop-color="#ffb3d3"/><stop offset=".5" stop-color="#f2478f"/><stop offset="1" stop-color="#b8125a"/></linearGradient>
+  <linearGradient id="rlil" x2="0" y2="1"><stop stop-color="#f3d9ff"/><stop offset=".5" stop-color="#c48bec"/><stop offset="1" stop-color="#7a35a6"/></linearGradient>
+  <symbol id="rm0" viewBox="0 0 120 100"><path d="M14 34 36 58 60 18 84 58 106 34 97 84H23Z" fill="url(#rau)" stroke="#a86f16" stroke-width="3" stroke-linejoin="round"/><path d="M60 18 84 58 97 84H60Z" fill="#a86f16" opacity=".2"/><path d="M23 74h74l-2 13H25Z" fill="url(#rsat)" stroke="#a86f16" stroke-width="2.5" stroke-linejoin="round"/><g fill="#fff7fb" stroke="#d99a34" stroke-width="2.5"><circle cx="14" cy="30" r="8"/><circle cx="60" cy="14" r="10"/><circle cx="106" cy="30" r="8"/><circle cx="42" cy="80.5" r="3.6"/><circle cx="78" cy="80.5" r="3.6"/></g><path d="M60 66c-9-6-13-10-13-15a6.5 6.5 0 0 1 13-2 6.5 6.5 0 0 1 13 2c0 5-4 9-13 15Z" fill="#e02b7b"/></symbol>
+  <symbol id="rm1" viewBox="0 0 120 100"><path d="M52 46C44 62 34 78 18 90l17-1 7 9C54 82 60 64 60 48ZM68 46c8 16 18 32 34 44l-17-1-7 9C66 82 60 64 60 48Z" fill="#c21c68" stroke="#8f0d4a" stroke-width="2.5" stroke-linejoin="round"/><path d="M58 38C44 14 16 2 8 12c-6 9-5 40 3 50 9 8 34-4 47-18ZM62 38C76 14 104 2 112 12c6 9 5 40-3 50-9 8-34-4-47-18Z" fill="url(#rsat)" stroke="#8f0d4a" stroke-width="2.5" stroke-linejoin="round"/><path d="M52 39C40 33 26 30 16 34M52 43c-10 1-22 6-30 14M68 39c12-6 26-9 36-5M68 43c10 1 22 6 30 14" stroke="#8f0d4a" stroke-opacity=".55" stroke-width="2.5" fill="none" stroke-linecap="round"/><path d="M15 17c8-4 20 1 30 11M105 17c-8-4-20 1-30 11" stroke="#fff" stroke-opacity=".75" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="48" y="28" width="24" height="25" rx="10" fill="#f56ba6" stroke="#8f0d4a" stroke-width="2.5"/><path d="M54 34q6-3 12 0" stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round"/></symbol>
+  <symbol id="rm2" viewBox="0 0 120 100"><path d="M60 92C26 70 10 52 10 33A24 24 0 0 1 60 25a24 24 0 0 1 50 8c0 19-16 37-50 59Z" fill="url(#rlil)" stroke="#5f2288" stroke-width="3"/><path d="M60 92c34-22 50-40 50-59a24 24 0 0 0-14-21c6 26-8 52-36 80Z" fill="#5f2288" opacity=".22"/><path d="M22 34a14 14 0 0 1 14-14" stroke="#fff" stroke-width="6" stroke-linecap="round" fill="none"/><path d="M60 40l4.5 11.500L76 56l-11.500 4.500L60 72l-4.500-11.500L44 56l11.500-4.500Z" fill="#fff3cf" stroke="#d99a34" stroke-width="1.5"/></symbol>
+</defs></svg>
+
+<ng-template #motivo let-r let-clase="clase"><svg [attr.class]="clase" viewBox="0 0 120 100" aria-hidden="true"><use [attr.href]="'#rm' + r"></use></svg></ng-template>
+
+<div class="show" [class.abierto]="abierto()" [class.portada]="vista() === 'portada'" [attr.data-r]="vista() === 'ruleta' ? actual() : 0">
+  <div class="sala" aria-hidden="true"><div class="luz"></div><div class="luz"></div><div class="piso"></div>
+    @for (d of destellos; track $index) {
+      <svg class="destello" viewBox="0 0 24 24" [style.left.%]="d.left" [style.top.%]="d.top" [style.width.px]="d.lado" [style.animation-delay.s]="d.retraso"><path d="M12 0c1 8 4 11 12 12-8 1-11 4-12 12-1-8-4-11-12-12C8 11 11 8 12 0Z"/></svg>
+    }
+  </div>
+  <div class="telon izq" aria-hidden="true"></div><div class="telon der" aria-hidden="true"></div>
+
+  <nav class="barra" aria-label="Rifa">
+    <img src="assets/regibazar-logo-640.webp" alt="Regi Bazar" width="60" height="54">
+    <div class="pestanas">
+      @for (r of ruletas; track $index) {
+        <button type="button" (click)="irARuleta($index)" [disabled]="ocupado()" [attr.aria-current]="vista() === 'ruleta' && actual() === $index" [attr.aria-label]="'Ruleta ' + r.nombre">
+          <ng-container [ngTemplateOutlet]="motivo" [ngTemplateOutletContext]="{ $implicit: $index }"></ng-container><i>{{ r.nombre }}</i><span>{{ r.rango.replace(' al ', '–') }}</span>
+        </button>
+      }
+    </div>
+    <button type="button" class="redondo" (click)="alternarSonido()" aria-label="Sonido" [attr.aria-pressed]="estado().sonido"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/>@if (estado().sonido) {<path d="M16.500 9a4.500 4.500 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/>} @else {<path d="m17 9.500 5 5M22 9.500l-5 5"/>}</svg></button>
+    <button type="button" class="redondo" (click)="pedirSalida()" aria-label="Salir del show"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+  </nav>
+
+  <div class="frente" [class.oculto]="vista() !== 'portada'">
+    <img src="assets/regibazar-logo-640.webp" alt="Regi Bazar, la mejor calidad para tu hogar" width="400" height="378">
+    <h1>La gran rifa de las consentidas</h1>
+    <p>60 clientas, 3 ruletas y 9 ganadoras.</p>
+    <button type="button" class="ir oro" (click)="abrirTelon()">Abrir el telón</button>
+    <button type="button" class="volver" (click)="salir.emit()">Volver a preparar</button>
+  </div>
+  <div class="frente" [class.oculto]="!intermedio()" aria-live="polite">
+    @if (intermedio()) {
+      <ng-container [ngTemplateOutlet]="motivo" [ngTemplateOutletContext]="{ $implicit: actual(), clase: 'motivo' }"></ng-container>
+      <div class="cursiva">Ruleta {{ ruletas[actual()].nombre }}</div>
+      <h1>Clientas {{ ruletas[actual()].rango }}</h1>
+    }
+  </div>
+
+  <main>
+    @if (vista() === 'lista') {
+      <div class="lista">
+        <h1>Las 60 clientas consentidas</h1>
+        <div class="trio">
+          @for (r of ruletas; track i; let i = $index) {
+            <section class="grupo"><h2><ng-container [ngTemplateOutlet]="motivo" [ngTemplateOutletContext]="{ $implicit: i }"></ng-container>{{ r.nombre }}<span>{{ r.rango }}</span></h2>
+              <ol>@for (c of clientas(i); track c.id) {
+                <li [class.gano]="resultado(i, c.id)"><b>{{ estado().numeros ? c.numero : '♥' }}</b><span>{{ nombre(c) }}</span><em>{{ nombreLugar[resultado(i, c.id) || 0] }}</em></li>
+              }</ol></section>
+          }
+        </div>
+        <div class="pie"><button type="button" class="ir" (click)="irARuleta(actual())" [disabled]="ocupado()">Ir a la ruleta {{ ruletas[actual()].nombre }}</button></div>
+      </div>
+    }
+
+    @if (vista() === 'ruleta') {
+      <div class="juego" [class.cerca]="cerca()">
+        <h1>Ruleta {{ ruletas[actual()].nombre }}</h1>
+        <ol class="nomina">
+          @for (c of clientas(actual()); track c.id) {
+            <li [class.gano]="resultado(actual(), c.id)" [class.salio]="resultado(actual(), c.id) === 0" [class.aqui]="flecha()?.id === c.id"><b>{{ estado().numeros ? c.numero : '♥' }}</b><span>{{ nombre(c) }}</span>@if (resultado(actual(), c.id); as l) {<em>{{ l }}º</em>}</li>
+          }
+        </ol>
+        <app-ruleta-rueda class="rueda" [class.girando]="girando()" [ruleta]="actual()" [entradas]="entradas()" [numeros]="estado().numeros" (click)="girar()"/>
+
+        <div class="placa" [class.sale]="fuera()">
+          @if (flecha(); as c) {
+            @if (estado().numeros) {<span class="num">{{ numeroDe(c) }}</span>}<b>{{ nombre(c) }}</b>
+          } @else if (fuera(); as c) {
+            <div><small>Queda fuera</small><b>{{ nombre(c) }}</b></div>
+          } @else if (!turno()) {
+            <b>Ruleta completa</b>
+          } @else if (!salidas().length) {
+            <button type="button" class="paso" (click)="cambiarGiros(-1)" [disabled]="juego().giros <= 3" aria-label="Un giro menos">−</button>
+            <div aria-live="polite"><b>{{ juego().giros }} giros</b><small>{{ perdedoras() ? perdedoras() + (perdedoras() === 1 ? ' queda fuera' : ' quedan fuera') + ' y 3 ganan' : 'Las 3 que salgan ganan' }}</small></div>
+            <button type="button" class="paso" (click)="cambiarGiros(1)" [disabled]="juego().giros >= 20" aria-label="Un giro más">+</button>
+          } @else {
+            <div>Quedan {{ quedan() }}, todas con la misma oportunidad</div>
+          }
+        </div>
+
+        <ol class="podio">
+          @for (l of lugares; track l) {
+            <li [class.listo]="ganadora(actual(), l)" [class.sigue]="turno()?.lugar === l"><h3>{{ nombreLugar[l] }}</h3>
+              @if (juego().premios[l - 1]; as premio) {<small>{{ premio }}</small>}
+              @if (ganadora(actual(), l); as g) {<p>{{ nombre(g) }}</p>} @else if (!juego().premios[l - 1]) {<p>Por salir</p>}
+            </li>
+          }
+        </ol>
+
+        <div class="accion">
+          @if (turno(); as t) {
+            <p>Giro {{ t.numero }} de {{ juego().giros }}: {{ t.lugar ? 'la que salga gana' : 'la que salga queda fuera' }}</p>
+            <button type="button" class="ir" [class.oro]="t.lugar" (click)="girar()" [disabled]="ocupado()">{{ girando() ? 'Girando…' : t.lugar ? 'Girar por el ' + nombreLugar[t.lugar] : 'Girar' }}</button>
+          } @else if (actual() < 2) {
+            <button type="button" class="ir" (click)="irARuleta(actual() + 1)" [disabled]="ocupado()">Pasar a la ruleta {{ ruletas[actual() + 1].nombre }}</button>
+          } @else {
+            <button type="button" class="ir" (click)="irAlFinal()" [disabled]="ocupado()">Ver a las ganadoras</button>
+          }
+        </div>
+      </div>
+    }
+
+    @if (vista() === 'final') {
+      <div class="final">
+        <h1>{{ total() === 9 ? 'Nuestras 9 ganadoras' : 'Ganadoras hasta ahora' }}</h1>
+        <div class="trio">
+          @for (r of ruletas; track i; let i = $index) {
+            <section class="grupo"><h2><ng-container [ngTemplateOutlet]="motivo" [ngTemplateOutletContext]="{ $implicit: i }"></ng-container>{{ r.nombre }}<span>{{ r.rango }}</span></h2>
+              <ol>@for (l of lugares; track l) {
+                <li><b>{{ l }}</b><span>@if (ganadora(i, l); as g) {{{ nombre(g) }}} @else {Por salir}@if (estado().ruletas[i].premios[l - 1]; as premio) {<small>{{ premio }}</small>}</span></li>
+              }</ol></section>
+          }
+        </div>
+        <button type="button" class="copiar" (click)="copiarGanadoras()">{{ copiado() || 'Copiar lista de ganadoras' }}</button>
+      </div>
+    }
+  </main>
+
+  @if (revelada(); as g) {
+    <div class="revela" role="dialog" aria-modal="true" aria-label="Ganadora">
+      <div class="rayos"></div>
+      <ng-container [ngTemplateOutlet]="motivo" [ngTemplateOutletContext]="{ $implicit: actual(), clase: 'motivo' }"></ng-container>
+      <div class="cursiva">{{ palabraLugar[g.lugar] }}</div>
+      <h2 [style.font-size]="g.tamano" [attr.aria-label]="g.nombre">@for (p of g.palabras; track $index) {<span>@for (l of p; track $index) {<i [style.animation-delay]="l.retraso">{{ l.letra }}</i>}</span>{{ ' ' }}}</h2>
+      @if (g.premio) {<p class="premio">{{ g.premio }}</p>}
+      @if (estado().numeros) {<p>Clienta número {{ g.numero }} del top 60</p>}
+      <button type="button" class="ir oro" (click)="continuar()">Continuar</button>
+    </div>
+  }
+
+  <dialog #dialogo aria-labelledby="salirTitulo">
+    <h2 id="salirTitulo">¿Salir del show?</h2>
+    <p>Vas a pasar a la pantalla privada, donde se ven los montos de compra. Si estás en vivo, deja de compartir primero. Los resultados quedan guardados.</p>
+    <div><button type="button" class="ir" (click)="cerrarDialogo()">Seguir en el show</button><button type="button" class="copiar" (click)="cerrarDialogo(); salir.emit()">Salir</button></div>
+  </dialog>
+</div>
