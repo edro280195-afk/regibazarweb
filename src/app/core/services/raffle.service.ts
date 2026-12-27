@@ -11,7 +11,9 @@ import {
     SelectWinnerDto,
     RaffleEvaluationResultDto,
     RaffleDrawDto,
-    TandaShuffleResultDto
+    TandaShuffleResultDto,
+    RafflePreviewRequestDto,
+    RafflePreviewResponseDto
 } from '../models';
 
 @Injectable({ providedIn: 'root' })
@@ -63,5 +65,29 @@ export class RaffleService {
 
     shuffleTandaTurns(id: string, dto: SelectWinnerDto): Observable<TandaShuffleResultDto> {
         return this.http.post<TandaShuffleResultDto>(`${this.apiUrl}/raffles/${id}/shuffle-tanda-turns`, dto);
+    }
+
+    getTandaCandidates(options?: {
+        minTandas?: number;
+        useWeightedRandom?: boolean;
+        clientSegmentFilter?: string;
+        dateRangeStart?: string;
+        dateRangeEnd?: string;
+    }): Observable<RafflePreviewResponseDto> {
+        const params: Record<string, string> = {};
+        if (options?.minTandas != null) params['minTandas'] = String(options.minTandas);
+        if (options?.useWeightedRandom != null) params['useWeightedRandom'] = String(options.useWeightedRandom);
+        if (options?.clientSegmentFilter) params['clientSegmentFilter'] = options.clientSegmentFilter;
+        if (options?.dateRangeStart) params['dateRangeStart'] = options.dateRangeStart;
+        if (options?.dateRangeEnd) params['dateRangeEnd'] = options.dateRangeEnd;
+        return this.http.get<RafflePreviewResponseDto>(`${this.apiUrl}/raffles/tanda-candidates`, { params });
+    }
+
+    previewCandidates(dto: RafflePreviewRequestDto): Observable<RafflePreviewResponseDto> {
+        return this.http.post<RafflePreviewResponseDto>(`${this.apiUrl}/raffles/preview`, dto);
+    }
+
+    resetDraws(id: string): Observable<RaffleDetailDto> {
+        return this.http.post<RaffleDetailDto>(`${this.apiUrl}/raffles/${id}/reset-draws`, {});
     }
 }

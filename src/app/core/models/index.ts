@@ -1933,6 +1933,8 @@ export interface RaffleParticipantDto {
     client: ClientDto;
     qualificationDate: string;
     qualifyingOrders: number;
+    entryCount?: number;
+    tandaNames?: string[];
     isWinner: boolean;
     notified: boolean;
     notifiedAt?: string;
@@ -1952,8 +1954,8 @@ export interface RaffleDrawDto {
     id: string;
     raffleId: string;
     drawDate: string;
-    winnerId: number;
-    winner: ClientDto;
+    winnerId?: number;
+    winner?: ClientDto;
     selectionMethod: string;
     notes?: string;
 }
@@ -1963,6 +1965,7 @@ export interface SelectWinnerDto {
     manualWinnerClientId?: number;
     notes?: string;
     count?: number;
+    useWeightedRandom?: boolean;
 }
 
 export interface RaffleEvaluationResultDto {
@@ -1979,12 +1982,48 @@ export interface RaffleSummaryDto {
     raffleDate: string;
     status: string;
     animationType: string;
+    eligibilityRule?: string;
+    requiredPurchases?: number;
+    useWeightedRandom?: boolean;
     participantCount: number;
     winnerCount: number;
     winnerId?: number;
     winnerName?: string;
     winnerNames?: string[];
     announcedAt?: string;
+}
+
+export interface RafflePreviewRequestDto {
+    eligibilityRule: string;
+    requiredPurchases: number;
+    minOrderTotal?: number;
+    minLifetimeSpent?: number;
+    dateRangeStart?: string;
+    dateRangeEnd?: string;
+    clientSegmentFilter?: string;
+    excludeBlacklisted?: boolean;
+    excludedClientIds?: string;
+    useWeightedRandom: boolean;
+    maxEntriesPerClient?: number;
+}
+
+export interface RaffleCandidatePreviewDto {
+    clientId: number;
+    name: string;
+    phone?: string;
+    qualifyingCount: number;
+    totalSpots: number;
+    totalSpent: number;
+    tickets: number;
+    tandaNames: string[];
+}
+
+export interface RafflePreviewResponseDto {
+    eligibilityRule: string;
+    totalQualified: number;
+    totalTickets: number;
+    useWeightedRandom: boolean;
+    candidates: RaffleCandidatePreviewDto[];
 }
 
 export interface TandaTurnAssignmentDto {

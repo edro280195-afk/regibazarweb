@@ -115,8 +115,10 @@ interface Participant {
                     <div class="winner-card">
                         <div class="sparkles-bg"></div>
                         <p class="winner-badge">
-                           @if (currentWinnerNames().length > 1) {
+                           @if (turnNumbers().length > 0) {
                               Lugar asignado # {{ getTurnNumber(currentWinnerIndex()) }}
+                           } @else if (currentWinnerNames().length > 1) {
+                              🏆 ¡GANADORA #{{ currentWinnerIndex() + 1 }} DE {{ currentWinnerNames().length }}! 🏆
                            } @else {
                               🏆 ¡TENEMOS GANADORA! 🏆
                            }
@@ -124,7 +126,11 @@ interface Participant {
                         <h3 class="winner-name-final">{{ winner()!.name }}</h3>
                         <div class="winner-stars">✨✨✨✨✨</div>
                         @if (currentWinnerIndex() < currentWinnerNames().length - 1) {
-                            <button (click)="nextWinner()" class="continue-btn">CONTINUAR SORTEO</button>
+                            <button (click)="nextWinner()" class="continue-btn">
+                                {{ turnNumbers().length > 0 ? 'CONTINUAR SORTEO' : 'GIRAR SIGUIENTE GANADORA →' }}
+                            </button>
+                        } @else if (currentWinnerNames().length > 1) {
+                            <button (click)="showSummary()" class="continue-btn">VER TODAS LAS GANADORAS ✨</button>
                         } @else {
                             <button (click)="handleClose()" class="continue-btn">FINALIZAR</button>
                         }
@@ -139,7 +145,7 @@ interface Participant {
                         <div class="sparkles-bg"></div>
                         <p class="winner-badge mb-2">✨ RESULTADO FINAL ✨</p>
                         <h3 class="summary-title mb-6">
-                            {{ turnNumbers().length > 0 ? 'Orden de lugares definido al crear la tanda' : 'Todos los lugares han sido asignados' }}
+                            {{ turnNumbers().length > 0 ? 'Orden de lugares definido al crear la tanda' : '🏆 Ganadoras del Sorteo 🏆' }}
                         </h3>
                         
                         <div class="summary-list scrollbar-hide">
@@ -177,8 +183,9 @@ interface Participant {
                 position: relative;
                 background: linear-gradient(135deg, rgba(255,255,255,0.2), rgba(255,255,255,0.05));
                 border: 2px solid rgba(255,255,255,0.3);
-                padding: 4rem 6rem;
-                border-radius: 4rem;
+                padding: clamp(2rem, 5vw, 4rem) clamp(1.5rem, 6vw, 5.5rem);
+                max-width: 92vw;
+                border-radius: 3rem;
                 text-align: center;
                 box-shadow: 0 40px 100px rgba(0,0,0,0.8), 0 0 50px rgba(236, 72, 153, 0.3);
                 transform: scale(0.8);
@@ -209,12 +216,13 @@ interface Participant {
 
             .winner-name-final {
                 color: white;
-                font-size: 6rem;
+                font-size: clamp(2.1rem, 8vw, 5.5rem);
                 font-weight: 950;
-                line-height: 1;
+                line-height: 1.05;
                 margin-bottom: 2rem;
                 text-shadow: 0 0 30px rgba(255,255,255,0.5);
-                letter-spacing: -2px;
+                letter-spacing: -1px;
+                overflow-wrap: anywhere;
             }
 
             .winner-stars { font-size: 2rem; margin-bottom: 3rem; color: #fbbf24; pointer-events: none; }
@@ -354,32 +362,36 @@ interface Participant {
                 z-index: 10;
                 width: 100%;
                 max-width: 1000px;
+                max-height: 100svh;
                 display: flex;
                 flex-direction: column;
                 align-items: center;
-                padding: 2rem;
+                justify-content: center;
+                gap: 1.25rem;
+                padding: 4.5rem 1.5rem 1.5rem;
             }
             
-            .header-section { text-align: center; margin-bottom: 3rem; }
+            .header-section { text-align: center; margin-bottom: 0; }
             .presents {
                 color: #ec4899;
                 text-transform: uppercase;
-                letter-spacing: 0.5em;
-                font-size: 0.75rem;
+                letter-spacing: 0.4em;
+                font-size: 0.72rem;
                 font-weight: 900;
             }
             .main-title {
                 color: white;
-                font-size: clamp(2.2rem, 8vw, 4rem);
+                font-size: clamp(1.5rem, 4.2vw, 2.75rem);
                 font-weight: 900;
-                margin-top: 0.5rem;
+                margin-top: 0.25rem;
+                line-height: 1.1;
                 text-shadow: 0 0 20px rgba(236, 72, 153, 0.5);
             }
             
             .animation-workspace {
                 width: 100%;
                 min-height: 0;
-                height: min(500px, 70vw);
+                height: min(440px, 50svh, 80vw);
                 display: flex;
                 align-items: center;
                 justify-content: center;
@@ -388,7 +400,7 @@ interface Participant {
             /* Roulette Styles */
             .roulette-container {
                 position: relative;
-                width: min(500px, 100%);
+                width: min(440px, 50svh, 80vw);
                 height: auto;
                 aspect-ratio: 1;
             }
@@ -558,17 +570,17 @@ interface Participant {
             }
 
             /* Footer Styles */
-            .footer-section { margin-top: 4rem; height: 150px; display: flex; align-items: center; }
+            .footer-section { margin-top: 0.5rem; min-height: 72px; display: flex; align-items: center; }
             .start-btn {
-                padding: 1.5rem 4rem;
+                padding: 1rem 3rem;
                 border-radius: 5rem;
                 background: white;
-                color: black;
-                font-size: 1.5rem;
+                color: #831843;
+                font-size: clamp(1.1rem, 3vw, 1.35rem);
                 font-weight: 900;
                 border: none;
                 cursor: pointer;
-                box-shadow: 0 15px 40px rgba(236, 72, 153, 0.3);
+                box-shadow: 0 12px 32px rgba(236, 72, 153, 0.35);
                 transition: all 0.3s;
             }
             .start-btn:hover:not(:disabled) { transform: scale(1.05); box-shadow: 0 20px 50px rgba(236, 72, 153, 0.5); }
@@ -901,8 +913,8 @@ export class RaffleAnimationComponent implements AfterViewInit, OnDestroy {
         this.requesting.set(false);
         this.tickerActive = false;
 
-        // Skip animation for the very last participant to save time, unless it's a 1-winner raffle
-        if (this.currentWinnerNames().length > 1 && this.currentWinnerIndex() === this.currentWinnerNames().length - 1) {
+        // Solo omitimos el último giro si es sorteo de lugares de tanda y ya queda 1 sola persona
+        if (this.turnNumbers().length > 0 && this.activeParticipants().length <= 1) {
             this.showSummary();
             return;
         }

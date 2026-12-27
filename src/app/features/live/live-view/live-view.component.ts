@@ -17,16 +17,18 @@ import confetti from 'canvas-confetti';
         <div class="live-container" [class.has-winner]="hasWinner()">
             <div class="live-bg"></div>
             
-            <!-- Header con branding -->
-            <header class="live-header">
-                <div class="brand-mark">
-                    <span class="brand-text">REGI BAZAR</span>
-                    <span class="brand-sparkle">✨</span>
-                </div>
-                @if (raffle()) {
-                    <div class="raffle-name">{{ raffle()!.name }}</div>
-                }
-            </header>
+            <!-- Header con branding (oculto durante la arena full-screen para evitar empalmes) -->
+            @if (!started() || hasWinner()) {
+                <header class="live-header">
+                    <div class="brand-mark">
+                        <span class="brand-text">REGI BAZAR</span>
+                        <span class="brand-sparkle">✨</span>
+                    </div>
+                    @if (raffle()) {
+                        <div class="raffle-name">{{ raffle()!.name }}</div>
+                    }
+                </header>
+            }
 
             @if (loading()) {
                 <div class="loading-state">
@@ -83,11 +85,26 @@ import confetti from 'canvas-confetti';
                     } @else if (started() && !hasWinner()) {
                         <!-- Estado: Animación en curso -->
                         <div class="animation-wrapper">
+                            @if (isAdmin() && animationWinnerNames().length === 0) {
+                                <div class="live-admin-controls">
+                                    <div class="live-ctrl-group">
+                                        <span>🏆 Ganadoras:</span>
+                                        <button type="button" (click)="adjustLiveWinnerCount(-1)">−</button>
+                                        <strong>{{ liveWinnerCount() }}</strong>
+                                        <button type="button" (click)="adjustLiveWinnerCount(1)">+</button>
+                                    </div>
+                                    <div class="live-ctrl-group">
+                                        <button type="button" class="mode-pill" [class.is-active]="liveWeighted()" (click)="liveWeighted.set(true)">⚖️ Ponderada</button>
+                                        <button type="button" class="mode-pill" [class.is-active]="!liveWeighted()" (click)="liveWeighted.set(false)">🎯 1:1</button>
+                                    </div>
+                                </div>
+                            }
                             <app-raffle-animation
                                 #raffleAnim
                                 [participants]="animationParticipants()"
                                 [animationType]="animType"
                                 [winnerNames]="animationWinnerNames()"
+                                [customTitle]="raffle()?.name"
                                 [isPreview]="false"
                                 (startRequested)="handleStartRequested()"
                                 (close)="handleAnimationComplete()">
@@ -135,7 +152,7 @@ import confetti from 'canvas-confetti';
             :host {
                 display: block;
                 width: 100%;
-                height: 100vh;
+                height: 100svh;
                 overflow: hidden;
             }
 
@@ -401,6 +418,50 @@ import confetti from 'canvas-confetti';
                 aspect-ratio: 1;
             }
 
+            .live-admin-controls {
+                position: fixed;
+                top: max(1rem, env(safe-area-inset-top));
+                left: 50%;
+                transform: translateX(-50%);
+                z-index: 10050;
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: center;
+                gap: 0.75rem;
+                padding: 0.5rem 1rem;
+                border-radius: 999px;
+                background: rgba(24, 8, 30, 0.85);
+                border: 1px solid rgba(244, 114, 182, 0.45);
+                backdrop-filter: blur(12px);
+                color: #fff;
+                font-size: 0.8rem;
+                font-weight: 700;
+            }
+
+            .live-ctrl-group {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.4rem;
+            }
+
+            .live-ctrl-group button {
+                min-width: 28px;
+                height: 28px;
+                border-radius: 999px;
+                border: 1px solid rgba(255,255,255,0.25);
+                background: rgba(255,255,255,0.12);
+                color: #fff;
+                font-weight: 900;
+                cursor: pointer;
+                padding: 0 0.55rem;
+            }
+
+            .live-ctrl-group button.mode-pill.is-active {
+                background: #ec4899;
+                border-color: #f9a8d4;
+            }
+
             /* Winner State */
             .winner-state {
                 text-align: center;
@@ -562,6 +623,8 @@ export class LiveViewComponent implements OnInit, AfterViewInit, OnDestroy {
 
     animationParticipants = signal<{ id: string; name: string }[]>([]);
     animationWinnerNames = signal<string[]>([]);
+    liveWinnerCount = signal(1);
+    liveWeighted = signal(true);
 
     @ViewChild('raffleAnim') raffleAnim?: RaffleAnimationComponent;
     @ViewChild('socialCanvas') socialCanvas?: ElementRef<HTMLCanvasElement>;
@@ -622,15 +685,23 @@ export class LiveViewComponent implements OnInit, AfterViewInit, OnDestroy {
                     this.started.set(true);
                 }
 
-                // Asegurar que la animación tenga los participantes
-                if (data.participants && data.participants.length > 0) {
+                // Asegurar que la animación tenga los participantes disponibles
+                const available = (data.participants || []).filter(p => !p.isWinner);
+                const wheelSource = available.length > 0 ? available : (data.participants || []);
+                if (wheelSource.length > 0) {
                     this.animationParticipants.set(
-                        data.participants.map(p => ({
+                        wheelSource.map(p => ({
                             id: p.clientId.toString(),
                             name: p.client.name
                         }))
                     );
                 }
+                const qp = this.route.snapshot.queryParamMap;
+                const qpWinners = Number(qp.get('winners'));
+                const qpWeighted = qp.get('weighted');
+                const initialCount = qpWinners >= 1 ? qpWinners : (data.winnerCount || 1);
+                this.liveWinnerCount.set(Math.max(1, Math.min(wheelSource.length || 1, initialCount)));
+                this.liveWeighted.set(qpWeighted === '0' ? false : qpWeighted === '1' ? true : (data.useWeightedRandom ?? (data.maxEntriesPerClient !== 1)));
 
                 this.startCountdown();
                 this.loading.set(false);
@@ -705,34 +776,27 @@ export class LiveViewComponent implements OnInit, AfterViewInit, OnDestroy {
         });
     }
 
+    adjustLiveWinnerCount(delta: number) {
+        const max = Math.max(1, this.animationParticipants().length);
+        const next = Math.max(1, Math.min(max, this.liveWinnerCount() + delta));
+        this.liveWinnerCount.set(next);
+    }
+
     handleStartRequested() {
         if (!this.raffleId) return;
 
-        this.raffleService.getRaffleById(this.raffleId).subscribe({
-            next: (data) => {
-                this.raffle.set(data);
-                const count = data.winnerCount || 1;
+        const count = Math.max(1, Math.min(this.animationParticipants().length || 1, this.liveWinnerCount()));
+        const useWeightedRandom = this.liveWeighted();
 
-                this.raffleService.selectWinner(this.raffleId!, { selectionMethod: 'random', count }).subscribe({
-                    next: (draws) => {
-                        const winnerNames = draws.map(d => d.winner.name);
-                        // Guardamos todos los ganadores pero no cortamos la animación
-                        this.animationWinnerNames.set(winnerNames);
-
-                        // Iniciamos la animación que se encargará de mostrarlos secuencialmente
-                        this.raffleAnim?.setWinnerAndStart(winnerNames);
-
-                        // NO seteamos hasWinner a true aquí, dejamos que la animación termine su curso
-                        // La animación emitirá 'winnerAnnounced' o similar cuando termine un giro
-                    },
-                    error: (err) => {
-                        this.toast.error(err.error?.message || 'Error al seleccionar ganadoras');
-                        this.started.set(false);
-                    }
-                });
+        this.raffleService.selectWinner(this.raffleId, { selectionMethod: 'random', count, useWeightedRandom }).subscribe({
+            next: (draws) => {
+                const winnerNames = draws.map(d => d.winner?.name || 'Ganadora');
+                this.animationWinnerNames.set(winnerNames);
+                this.raffleAnim?.setWinnerAndStart(winnerNames);
             },
-            error: () => {
-                this.toast.error('Error al sincronizar datos del sorteo');
+            error: (err) => {
+                this.toast.error(err.error?.message || 'Error al seleccionar ganadoras');
+                this.started.set(false);
             }
         });
     }
