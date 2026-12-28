@@ -129,7 +129,8 @@ export const routes: Routes = [
             },
             {
                 path: 'raffles/:id',
-                loadComponent: () => import('./features/admin/raffles/raffle-detail/raffle-detail.component').then(m => m.RaffleDetailComponent)
+                redirectTo: 'raffles',
+                pathMatch: 'full'
             },
             {
                 path: 'muro-ganadoras',

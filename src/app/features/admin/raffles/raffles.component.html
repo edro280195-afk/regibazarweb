@@ -1,0 +1,612 @@
+<div class="rl-shell min-h-[80svh] overflow-x-clip">
+  <div class="max-w-[1240px] mx-auto flex flex-col gap-4">
+    <!-- Encabezado principal -->
+    <header class="rl-panel flex flex-col gap-3.5 md:flex-row md:items-center md:justify-between">
+      <div class="min-w-0">
+        <p class="rl-eyebrow">Regi Bazar · En Vivo</p>
+        <h1 class="mt-0.5 text-3xl sm:text-4xl font-bold leading-tight text-[#581845]">
+          Ruletas <span aria-hidden="true">🎡</span>
+        </h1>
+        <p class="mt-1.5 text-sm font-semibold text-[#7c355d] max-w-[58ch]">
+          Gira las veces que quieras. Cada nombre que sale se descarta automáticamente y tú decides cuándo pasar a la siguiente ruleta.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          class="rl-btn-soft"
+          [class.opacity-75]="!soundEnabled()"
+          (click)="toggleSound()"
+          [attr.aria-pressed]="soundEnabled()"
+          aria-label="Activar o silenciar sonido"
+        >
+          <span aria-hidden="true">{{ soundEnabled() ? '🔊' : '🔇' }}</span>
+          <span>{{ soundEnabled() ? 'Sonido' : 'Silencio' }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="rl-btn-soft"
+          [class.is-open]="settingsOpen()"
+          (click)="toggleSettings()"
+          [attr.aria-expanded]="settingsOpen()"
+        >
+          <span aria-hidden="true">⚙️</span>
+          <span>Ajustes</span>
+        </button>
+
+        <button
+          type="button"
+          class="rl-btn-primary"
+          [disabled]="loadingInitial()"
+          (click)="enterLiveMode()"
+        >
+          <span aria-hidden="true">📺</span>
+          <span>Pantalla Live</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Panel discreto de ajustes (cerrado por defecto) -->
+    @if (settingsOpen()) {
+      <section class="rl-panel bg-gradient-to-br from-[#fff9fc] to-[#f9f3ff]" aria-label="Ajustes de ruletas">
+        <div class="grid grid-cols-1 md:grid-cols-[1fr_1fr_220px] gap-4 items-start">
+          <div class="bg-white border border-[#f0b9d5] rounded-2xl p-3.5 flex flex-col gap-2.5">
+            <label class="rl-eyebrow" for="rl-group-size">Nombres por ruleta (1 a 3)</label>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                class="rl-step-btn"
+                [disabled]="isSpinning() || groupSize() <= minGroupSize"
+                (click)="adjustGroupSize(-1)"
+                aria-label="Disminuir nombres por ruleta"
+              >−</button>
+              <input
+                id="rl-group-size"
+                type="number"
+                class="rl-input text-center font-extrabold"
+                inputmode="numeric"
+                [min]="minGroupSize"
+                [max]="maxGroupSize"
+                [disabled]="isSpinning()"
+                [ngModel]="groupSize()"
+                (change)="onGroupSizeChange($event)"
+              />
+              <button
+                type="button"
+                class="rl-step-btn"
+                [disabled]="isSpinning() || groupSize() >= maxGroupSize"
+                (click)="adjustGroupSize(1)"
+                aria-label="Aumentar nombres por ruleta"
+              >+</button>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              @for (preset of groupSizePresets; track preset) {
+                <button
+                  type="button"
+                  class="rl-chip"
+                  [class.is-active]="groupSize() === preset"
+                  [disabled]="isSpinning()"
+                  (click)="setGroupSize(preset)"
+                >{{ preset }}</button>
+              }
+            </div>
+          </div>
+
+          <div class="bg-white border border-[#f0b9d5] rounded-2xl p-3.5 flex flex-col gap-2.5">
+            <label class="rl-eyebrow" for="rl-min-tandas">Mínimo de tandas</label>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                class="rl-step-btn is-lilac"
+                [disabled]="isSpinning() || minTandas() <= minTandasLimit"
+                (click)="adjustMinTandas(-1)"
+                aria-label="Disminuir mínimo de tandas"
+              >−</button>
+              <input
+                id="rl-min-tandas"
+                type="number"
+                class="rl-input text-center font-extrabold"
+                inputmode="numeric"
+                [min]="minTandasLimit"
+                [max]="maxTandasLimit"
+                [disabled]="isSpinning()"
+                [ngModel]="minTandas()"
+                (change)="onMinTandasChange($event)"
+              />
+              <button
+                type="button"
+                class="rl-step-btn is-lilac"
+                [disabled]="isSpinning() || minTandas() >= maxTandasLimit"
+                (click)="adjustMinTandas(1)"
+                aria-label="Aumentar mínimo de tandas"
+              >+</button>
+            </div>
+            <p class="text-xs font-semibold text-[#9b597e] m-0">Actualiza automáticamente la ruleta de Tandas.</p>
+          </div>
+
+          <div class="flex flex-col gap-2.5">
+            <button
+              type="button"
+              class="rl-btn-soft w-full"
+              [disabled]="isSpinning() || loadingClients() || loadingTandas()"
+              (click)="refreshAllData()"
+            >
+              <span aria-hidden="true">↻</span>
+              <span>Actualizar listas</span>
+            </button>
+            <button
+              type="button"
+              class="rl-btn-danger w-full"
+              [disabled]="isSpinning() || totalDiscardedCount() === 0"
+              (click)="resetAllWheels()"
+            >
+              <span aria-hidden="true">↺</span>
+              <span>Reiniciar todas ({{ totalDiscardedCount() }})</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    }
+
+    <!-- Selector integrado de las 4 ruletas (3 grupos + Tandas en el mismo lugar) -->
+    <nav class="grid grid-cols-2 md:grid-cols-4 gap-3" aria-label="Selector de ruletas">
+      @for (wheel of wheels(); track wheel.id) {
+        <button
+          type="button"
+          class="rl-tab-card"
+          [class.is-active]="activeWheelId() === wheel.id"
+          [class.is-tandas]="wheel.id === 'tandas'"
+          [disabled]="isSpinning()"
+          (click)="selectWheel(wheel.id)"
+        >
+          <div class="flex items-center justify-between gap-1.5 w-full">
+            <span class="text-xl leading-none" aria-hidden="true">{{ wheel.icon }}</span>
+            <span class="rl-tab-badge">
+              @if (wheel.loading) {
+                ...
+              } @else if (wheel.totalCount > 0 && wheel.remainingCount === 0) {
+                ✓ Lista
+              } @else {
+                {{ wheel.remainingCount }} / {{ wheel.totalCount }}
+              }
+            </span>
+          </div>
+          <div class="font-bold text-base leading-tight" style="font-family: var(--font-headings, 'Alice', serif)">
+            {{ wheel.label }}
+          </div>
+          <div class="text-xs font-bold opacity-80">
+            @if (wheel.loading) {
+              Cargando...
+            } @else if (wheel.drawnCount > 0) {
+              {{ wheel.drawnCount }} {{ wheel.drawnCount === 1 ? 'salió' : 'salieron' }}
+            } @else {
+              {{ wheel.totalCount }} nombres
+            }
+          </div>
+          <div class="rl-tab-bar" aria-hidden="true">
+            <span
+              class="rl-tab-bar-fill"
+              [style.width.%]="wheel.totalCount > 0 ? (wheel.remainingCount / wheel.totalCount) * 100 : 0"
+            ></span>
+          </div>
+        </button>
+      }
+    </nav>
+
+    <!-- Errores de carga -->
+    @if (activeWheel().error) {
+      <section class="rl-panel flex flex-wrap items-center justify-between gap-3 bg-[#fff1f5] border-[#fda4af]" role="alert">
+        <div>
+          <strong class="block text-[#581845]">No pudimos cargar {{ activeWheel().label }}</strong>
+          <p class="mt-0.5 text-sm font-semibold text-[#9f1239]">{{ activeWheel().error }}</p>
+        </div>
+        <button type="button" class="rl-btn-primary" (click)="retryActiveWheelLoad()">
+          Reintentar
+        </button>
+      </section>
+    }
+
+    <!-- Escenario principal -->
+    @if (activeWheel().loading && activeWheel().totalCount === 0) {
+      <div class="rl-panel flex flex-col items-center justify-center gap-3.5 py-14 px-4 text-center">
+        <div class="rl-spinner" aria-hidden="true"></div>
+        <p class="font-extrabold text-[#581845] m-0">Preparando {{ activeWheel().label }}...</p>
+      </div>
+    } @else {
+      <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1.18fr)_minmax(320px,0.82fr)] gap-4 lg:gap-5 items-start">
+        <!-- Columna izquierda: Ruleta interactiva + CTA -->
+        <section
+          class="rl-panel flex flex-col gap-4"
+          [class.rl-tandas-surface]="activeWheelId() === 'tandas'"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span
+                class="w-11 h-11 rounded-2xl border flex items-center justify-center text-2xl shrink-0"
+                [class]="activeWheelId() === 'tandas' ? 'bg-[#f3e8ff] border-[#d8b4fe]' : 'bg-[#ffe4f1] border-[#f5b4d4]'"
+                aria-hidden="true"
+              >{{ activeWheel().icon }}</span>
+              <div class="min-w-0">
+                <h2 class="text-xl font-bold leading-tight text-[#581845] m-0">{{ activeWheel().label }}</h2>
+                <p class="mt-0.5 text-xs font-bold text-[#9b597e] m-0">
+                  {{ activeWheel().remainingCount }} en ruleta · {{ activeWheel().drawnCount }} {{ activeWheel().drawnCount === 1 ? 'descartado' : 'descartados' }}
+                </p>
+              </div>
+            </div>
+
+            @if (activeWheel().drawnCount > 0) {
+              <button
+                type="button"
+                class="rl-btn-soft !min-h-10 !py-1.5 !px-3.5 !text-xs"
+                [disabled]="isSpinning()"
+                (click)="resetWheel(activeWheelId())"
+              >
+                ↺ Reiniciar
+              </button>
+            }
+          </div>
+
+          <div class="py-1">
+            @if (!liveMode()) {
+              <app-roulette-wheel
+                #mainWheel
+                [participants]="wheelDisplayParticipants()"
+                [accent]="activeWheel().accent"
+                [soundEnabled]="soundEnabled()"
+                [disabled]="pendingReveal() !== null"
+                (spinStateChange)="onSpinStateChange($event)"
+                (winnerLanded)="onWinnerLanded($event)"
+              />
+            }
+          </div>
+
+          <div class="flex flex-col items-center gap-2.5">
+            @if (activeWheel().remainingCount > 0) {
+              <button
+                type="button"
+                class="rl-btn-spin"
+                [class.is-tandas]="activeWheelId() === 'tandas'"
+                [disabled]="isSpinning() || pendingReveal() !== null"
+                (click)="triggerSpin()"
+              >
+                @if (isSpinning()) {
+                  <span>✨ Girando... ✨</span>
+                } @else {
+                  <span>🎡 Girar {{ activeWheel().label }}</span>
+                }
+              </button>
+            } @else {
+              <div class="flex flex-wrap justify-center gap-2.5 w-full">
+                <button
+                  type="button"
+                  class="rl-btn-soft"
+                  [disabled]="isSpinning()"
+                  (click)="resetWheel(activeWheelId())"
+                >
+                  ↺ Volver a llenar esta ruleta
+                </button>
+                @if (nextWheel(); as next) {
+                  <button
+                    type="button"
+                    class="rl-btn-primary"
+                    [disabled]="isSpinning()"
+                    (click)="selectWheel(next.id)"
+                  >
+                    Pasar a {{ next.label }} →
+                  </button>
+                }
+              </div>
+            }
+
+            @if (activeWheel().remainingCount > 0 && nextWheel(); as next) {
+              <button
+                type="button"
+                class="bg-transparent border-0 px-3 py-2 min-h-10 rounded-full text-sm font-bold text-[#9d174d] hover:bg-[#fff0f7] cursor-pointer"
+                [disabled]="isSpinning()"
+                (click)="selectWheel(next.id)"
+              >
+                <span>Cuando estés lista, pasa a <strong>{{ next.label }}</strong> →</span>
+              </button>
+            }
+          </div>
+        </section>
+
+        <!-- Columna derecha: Descartados y Nombres en la ruleta -->
+        <aside class="rl-panel flex flex-col gap-3.5" aria-label="Listado de nombres">
+          <div class="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-[#fff1f8] border border-[#f4c8de]" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              class="rl-roster-tab"
+              [attr.aria-selected]="rosterTab() === 'drawn'"
+              [class.is-active]="rosterTab() === 'drawn'"
+              (click)="rosterTab.set('drawn')"
+            >
+              ✨ Ya salieron ({{ activeWheel().drawnCount }})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="rl-roster-tab"
+              [attr.aria-selected]="rosterTab() === 'remaining'"
+              [class.is-active]="rosterTab() === 'remaining'"
+              (click)="rosterTab.set('remaining')"
+            >
+              🎀 En la ruleta ({{ activeWheel().remainingCount }})
+            </button>
+          </div>
+
+          @if (rosterTab() === 'drawn') {
+            @if (activeDrawnReversed().length === 0) {
+              <div class="py-9 px-4 text-center flex flex-col items-center gap-1.5">
+                <span class="text-4xl" aria-hidden="true">🎀</span>
+                <strong class="text-base text-[#581845]">Aún no sale ningún nombre</strong>
+                <p class="m-0 text-xs font-semibold text-[#9b597e] max-w-[30ch]">
+                  Conforme gires la ruleta, cada nombre aparecerá aquí y se quitará automáticamente de la rueda.
+                </p>
+              </div>
+            } @else {
+              <ul class="list-none m-0 p-0 pr-0.5 flex flex-col gap-2 max-h-[470px] overflow-y-auto">
+                @for (item of activeDrawnReversed(); track item.entry.clientId) {
+                  <li class="rl-list-item" [class.is-latest]="item.order === activeWheel().drawnCount">
+                    <span class="rl-order-pill">#{{ item.order }}</span>
+                    <span class="flex-1 min-w-0 text-sm font-bold text-[#581845] truncate">{{ item.entry.name }}</span>
+                    <button
+                      type="button"
+                      class="rl-mini-action"
+                      [disabled]="isSpinning()"
+                      (click)="restoreParticipant(activeWheelId(), item.entry.clientId)"
+                      title="Devolver a la ruleta"
+                    >
+                      Devolver
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+          } @else {
+            <div class="relative">
+              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">🔍</span>
+              <input
+                type="search"
+                class="rl-input !pl-10"
+                placeholder="Buscar nombre en esta ruleta..."
+                aria-label="Buscar nombre en esta ruleta"
+                [ngModel]="rosterSearch()"
+                (ngModelChange)="rosterSearch.set($event)"
+              />
+            </div>
+
+            @if (filteredRemainingParticipants().length === 0) {
+              <div class="py-9 px-4 text-center flex flex-col items-center gap-1.5">
+                <span class="text-4xl" aria-hidden="true">🌸</span>
+                <strong class="text-base text-[#581845]">
+                  {{ activeWheel().remainingCount === 0 ? 'Ya salieron todas' : 'Sin coincidencias' }}
+                </strong>
+                <p class="m-0 text-xs font-semibold text-[#9b597e] max-w-[30ch]">
+                  {{ activeWheel().remainingCount === 0 ? 'Puedes pasar a la siguiente ruleta o reiniciar esta.' : 'Prueba con otro nombre.' }}
+                </p>
+              </div>
+            } @else {
+              <ul class="list-none m-0 p-0 pr-0.5 flex flex-col gap-2 max-h-[470px] overflow-y-auto">
+                @for (person of filteredRemainingParticipants(); track person.clientId; let idx = $index) {
+                  <li class="rl-list-item">
+                    <span class="rl-order-pill is-soft">{{ idx + 1 }}</span>
+                    <span class="flex-1 min-w-0 text-sm font-bold text-[#581845] truncate">{{ person.name }}</span>
+                    <button
+                      type="button"
+                      class="rl-mini-action opacity-80"
+                      [disabled]="isSpinning()"
+                      (click)="discardManually(activeWheelId(), person)"
+                      title="Descartar de la ruleta"
+                    >
+                      Quitar
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+          }
+        </aside>
+      </div>
+    }
+  </div>
+</div>
+
+<!-- =========================================================================
+     MODO PANTALLA LIVE (FULLSCREEN LIMPIO PARA TRANSMISIÓN)
+     ========================================================================= -->
+@if (liveMode()) {
+  <div class="rl-live-overlay" role="dialog" aria-modal="true" aria-label="Pantalla Live de Ruletas">
+    <div class="rl-live-bg" aria-hidden="true"></div>
+
+    <header class="rl-live-header flex flex-wrap items-center justify-between gap-2.5">
+      <div class="inline-flex items-center gap-1.5 text-lg font-bold text-[#581845]" style="font-family: var(--font-headings, 'Alice', serif)">
+        <span aria-hidden="true">✨</span>
+        <strong>Regi Bazar</strong>
+      </div>
+
+      <nav class="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5 scrollbar-hide" aria-label="Cambiar ruleta en vivo">
+        @for (wheel of wheels(); track wheel.id) {
+          <button
+            type="button"
+            class="rl-live-tab"
+            [class.is-active]="activeWheelId() === wheel.id"
+            [class.is-tandas]="wheel.id === 'tandas'"
+            [disabled]="isSpinning()"
+            (click)="selectWheel(wheel.id)"
+          >
+            <span>{{ wheel.icon }} {{ wheel.label }}</span>
+            <small>{{ wheel.remainingCount }}</small>
+          </button>
+        }
+      </nav>
+
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          class="rl-live-pill !min-w-10 !px-0"
+          (click)="toggleSound()"
+          [attr.aria-label]="soundEnabled() ? 'Silenciar sonido' : 'Activar sonido'"
+        >
+          {{ soundEnabled() ? '🔊' : '🔇' }}
+        </button>
+
+        <button
+          type="button"
+          class="rl-live-pill lg:hidden"
+          (click)="liveDrawnOpen.set(!liveDrawnOpen())"
+        >
+          ✨ Salieron ({{ activeWheel().drawnCount }})
+        </button>
+
+        <button
+          type="button"
+          class="rl-live-pill"
+          [disabled]="isSpinning()"
+          (click)="exitLiveMode()"
+        >
+          ✕ Salir
+        </button>
+      </div>
+    </header>
+
+    <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] gap-4 pt-3 lg:px-2 lg:items-center overflow-y-auto">
+      <div class="flex flex-col items-center justify-center gap-3.5 min-w-0">
+        <div class="flex flex-wrap items-baseline justify-center gap-2.5">
+          <h2 class="m-0 text-2xl sm:text-3xl font-bold text-[#581845]">{{ activeWheel().icon }} {{ activeWheel().label }}</h2>
+          <span class="text-xs sm:text-sm font-extrabold text-[#9d174d] bg-white/85 border border-[#f2b4d3] px-3 py-0.5 rounded-full">
+            {{ activeWheel().remainingCount }} en ruleta
+          </span>
+        </div>
+
+        <app-roulette-wheel
+          #liveWheel
+          [participants]="wheelDisplayParticipants()"
+          [accent]="activeWheel().accent"
+          [soundEnabled]="soundEnabled()"
+          [large]="true"
+          [disabled]="pendingReveal() !== null"
+          (spinStateChange)="onSpinStateChange($event)"
+          (winnerLanded)="onWinnerLanded($event)"
+        />
+
+        <div class="w-full flex justify-center">
+          @if (activeWheel().remainingCount > 0) {
+            <button
+              type="button"
+              class="rl-btn-spin !max-w-[390px] !min-h-[58px] !text-lg"
+              [class.is-tandas]="activeWheelId() === 'tandas'"
+              [disabled]="isSpinning() || pendingReveal() !== null"
+              (click)="triggerSpin()"
+            >
+              @if (isSpinning()) {
+                <span>✨ Girando... ✨</span>
+              } @else {
+                <span>🎡 Girar Ruleta</span>
+              }
+            </button>
+          } @else {
+            <div class="flex flex-wrap justify-center gap-2.5 w-full">
+              <button
+                type="button"
+                class="rl-btn-soft"
+                [disabled]="isSpinning()"
+                (click)="resetWheel(activeWheelId())"
+              >
+                ↺ Reiniciar {{ activeWheel().label }}
+              </button>
+              @if (nextWheel(); as next) {
+                <button
+                  type="button"
+                  class="rl-btn-primary"
+                  [disabled]="isSpinning()"
+                  (click)="selectWheel(next.id)"
+                >
+                  Pasar a {{ next.label }} →
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+
+      <!-- Panel lateral (desktop) / desplegable (móvil) de descartados en Live -->
+      <aside
+        class="rl-panel flex-col gap-2.5 max-h-[74svh] lg:h-[min(76svh,640px)] overflow-hidden"
+        [class.flex]="liveDrawnOpen()"
+        [class.hidden]="!liveDrawnOpen()"
+        [class.lg:flex]="true"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="m-0 text-base font-bold text-[#581845]">✨ Ya salieron ({{ activeWheel().drawnCount }})</h3>
+          <button
+            type="button"
+            class="lg:hidden w-8 h-8 rounded-full border border-[#f0b9d5] bg-[#fff2f8] text-[#581845] font-extrabold text-lg cursor-pointer"
+            (click)="liveDrawnOpen.set(false)"
+            aria-label="Cerrar lista"
+          >×</button>
+        </div>
+
+        @if (activeDrawnReversed().length === 0) {
+          <p class="my-4 text-center text-xs font-semibold text-[#9b597e]">Los nombres que vayan saliendo aparecerán aquí.</p>
+        } @else {
+          <ul class="list-none m-0 p-0 flex flex-col gap-2 overflow-y-auto flex-1">
+            @for (item of activeDrawnReversed(); track item.entry.clientId) {
+              <li class="rl-list-item" [class.is-latest]="item.order === activeWheel().drawnCount">
+                <span class="rl-order-pill">#{{ item.order }}</span>
+                <span class="flex-1 min-w-0 text-sm font-bold text-[#581845] truncate">{{ item.entry.name }}</span>
+                <button
+                  type="button"
+                  class="rl-mini-action"
+                  [disabled]="isSpinning()"
+                  (click)="restoreParticipant(activeWheelId(), item.entry.clientId)"
+                >
+                  Devolver
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </aside>
+    </div>
+  </div>
+}
+
+<!-- =========================================================================
+     MODAL CELEBRACIÓN DE NOMBRE GANADOR
+     ========================================================================= -->
+@if (pendingReveal(); as reveal) {
+  <div class="rl-reveal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rl-reveal-name">
+    <div class="rl-reveal-card">
+      <div class="rl-reveal-sparkles" aria-hidden="true"></div>
+      <span class="relative inline-flex px-3.5 py-1 rounded-full bg-[#ffe3f0] border border-[#f49dc6] text-[#9d174d] text-xs font-extrabold uppercase tracking-wider">
+        {{ reveal.wheelLabel }}
+      </span>
+      <p class="relative mt-3 mb-0 text-4xl sm:text-5xl leading-none text-[#db2777]" style="font-family: var(--font-accent, 'Great Vibes', cursive)">
+        ¡Felicidades!
+      </p>
+      <h2 id="rl-reveal-name" class="relative mt-1.5 mb-2.5 text-3xl sm:text-4xl font-bold leading-tight text-[#581845] break-words">
+        {{ reveal.entry.name }}
+      </h2>
+      <p class="relative mt-0 mb-5 text-sm font-bold text-[#9b597e]">
+        Este nombre ya quedó descartado de {{ reveal.wheelLabel }}.
+      </p>
+
+      <div class="relative flex flex-col items-center gap-2.5">
+        <button type="button" class="rl-btn-primary w-full !min-h-[52px] !text-base" (click)="confirmReveal()">
+          ✨ Continuar
+        </button>
+        <button
+          type="button"
+          class="bg-transparent border-0 text-[#9b597e] hover:text-[#be185d] text-xs font-bold underline underline-offset-4 py-1.5 px-2 min-h-10 cursor-pointer"
+          (click)="undoReveal()"
+        >
+          Devolver este nombre a la ruleta
+        </button>
+      </div>
+    </div>
+  </div>
+}
