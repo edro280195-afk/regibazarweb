@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ClientDto, RaffleCandidatePreviewDto } from '../../../core/models';
+import { ClientDto, RaffleCandidatePreviewDto, TandaDto } from '../../../core/models';
 import {
   ROULETTE_STORAGE_KEY,
   buildPurchaseWheelGroups,
   buildTandaWheelParticipants,
+  buildTandaWheelParticipantsFromTandas,
   computeSpinTargetRotation,
   createDefaultPersistedState,
   getRemainingParticipants,
@@ -106,6 +107,63 @@ describe('roulette-session.util', () => {
 
     const list = buildTandaWheelParticipants(candidates);
     expect(list).toEqual([
+      { clientId: 10, name: 'Saldaña Maru' },
+      { clientId: 11, name: 'Wendy Garcia' }
+    ]);
+  });
+
+  it('arma la ruleta de tandas desde GET /api/tanda contando tandas distintas no canceladas', () => {
+    const makeTanda = (id: string, status: TandaDto['status'], customerIds: number[]): TandaDto => ({
+      id,
+      productId: 'p1',
+      name: `Tanda ${id}`,
+      totalWeeks: 10,
+      weeklyAmount: 100,
+      penaltyAmount: 0,
+      startDate: '2026-01-01',
+      status,
+      createdAt: '2026-01-01',
+      currentWeek: 1,
+      participantCount: customerIds.length,
+      availablePlaces: 0,
+      paidInstallments: 0,
+      totalInstallments: 0,
+      expectedAmount: 0,
+      collectedAmount: 0,
+      balanceDue: 0,
+      progressPercentage: 0,
+      participants: customerIds.map((customerId, idx) => ({
+        id: `${id}-${idx}`,
+        tandaId: id,
+        customerId,
+        customerName: `Clienta ${customerId}`,
+        assignedTurn: idx + 1,
+        isDelivered: false,
+        status: 'Active',
+        expectedAmount: 0,
+        collectedAmount: 0,
+        balanceDue: 0,
+        paidInstallments: 0,
+        items: []
+      }))
+    });
+
+    const clients: ClientDto[] = [
+      makeClient(10, 5000, { name: 'Saldaña Maru' }),
+      makeClient(11, 3000, { name: 'Wendy Garcia' }),
+      makeClient(12, 2000, { name: 'Bloqueada', tag: 'Blacklist' }),
+      makeClient(13, 1500, { name: 'Solo Una Tanda (2 lugares)' })
+    ];
+
+    const tandas: TandaDto[] = [
+      makeTanda('t1', 'Active', [10, 11, 12, 13, 13]),
+      makeTanda('t2', 'Completed', [10, 11, 12]),
+      makeTanda('t3', 'Active', [10]),
+      makeTanda('t4', 'Cancelled', [11, 13])
+    ];
+
+    const result = buildTandaWheelParticipantsFromTandas(tandas, clients, 2);
+    expect(result).toEqual([
       { clientId: 10, name: 'Saldaña Maru' },
       { clientId: 11, name: 'Wendy Garcia' }
     ]);

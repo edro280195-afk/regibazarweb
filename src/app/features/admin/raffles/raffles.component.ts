@@ -12,9 +12,9 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import confetti from 'canvas-confetti';
 import { ApiService } from '../../../core/services/api.service';
-import { RaffleService } from '../../../core/services/raffle.service';
+import { TandaService } from '../../../core/services/tanda.service';
 import { ToastService } from '../../../core/services/toast.service';
-import { ClientDto, RaffleCandidatePreviewDto } from '../../../core/models';
+import { ClientDto, TandaDto } from '../../../core/models';
 import {
   DrawnEntry,
   MAX_GROUP_SIZE,
@@ -25,7 +25,7 @@ import {
   WheelId,
   WheelParticipant,
   buildPurchaseWheelGroups,
-  buildTandaWheelParticipants,
+  buildTandaWheelParticipantsFromTandas,
   clampGroupSize,
   clampMinTandas,
   createEmptyDiscardedMap,
@@ -76,7 +76,7 @@ const WHEEL_CATALOG: readonly WheelMeta[] = [
 })
 export class RafflesComponent implements OnInit {
   private readonly api = inject(ApiService);
-  private readonly raffleService = inject(RaffleService);
+  private readonly tandaService = inject(TandaService);
   private readonly toast = inject(ToastService);
 
   readonly minGroupSize = MIN_GROUP_SIZE;
@@ -90,7 +90,7 @@ export class RafflesComponent implements OnInit {
 
   // Datos crudos desde servidor
   private readonly allClients = signal<ClientDto[]>([]);
-  private readonly tandaCandidates = signal<RaffleCandidatePreviewDto[]>([]);
+  private readonly allTandas = signal<TandaDto[]>([]);
 
   readonly loadingClients = signal(true);
   readonly loadingTandas = signal(true);
@@ -122,7 +122,7 @@ export class RafflesComponent implements OnInit {
   );
 
   private readonly tandaParticipants = computed(() =>
-    buildTandaWheelParticipants(this.tandaCandidates())
+    buildTandaWheelParticipantsFromTandas(this.allTandas(), this.allClients(), this.minTandas())
   );
 
   readonly wheels = computed<WheelViewModel[]>(() => {
@@ -249,21 +249,16 @@ export class RafflesComponent implements OnInit {
   private loadTandaCandidates(): void {
     this.loadingTandas.set(true);
     this.tandasError.set(null);
-    this.raffleService
-      .getTandaCandidates({
-        minTandas: this.minTandas(),
-        useWeightedRandom: false
-      })
-      .subscribe({
-        next: res => {
-          this.tandaCandidates.set(res.candidates ?? []);
-          this.loadingTandas.set(false);
-        },
-        error: () => {
-          this.tandasError.set('No se pudo consultar la lista de tandas.');
-          this.loadingTandas.set(false);
-        }
-      });
+    this.tandaService.getTandas().subscribe({
+      next: tandas => {
+        this.allTandas.set(tandas ?? []);
+        this.loadingTandas.set(false);
+      },
+      error: () => {
+        this.tandasError.set('No se pudo consultar la lista de tandas.');
+        this.loadingTandas.set(false);
+      }
+    });
   }
 
   refreshAllData(): void {
@@ -336,7 +331,6 @@ export class RafflesComponent implements OnInit {
     if (clamped === this.minTandas()) return;
     this.minTandas.set(clamped);
     this.persistSession();
-    this.loadTandaCandidates();
   }
 
   // ── Giro, revelación y descarte automático ──

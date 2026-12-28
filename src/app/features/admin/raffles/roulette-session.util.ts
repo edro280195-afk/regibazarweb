@@ -1,4 +1,4 @@
-import { ClientDto, RaffleCandidatePreviewDto } from '../../../core/models';
+import { ClientDto, RaffleCandidatePreviewDto, TandaDto } from '../../../core/models';
 
 export type WheelId = 'group-1' | 'group-2' | 'group-3' | 'tandas';
 
@@ -132,6 +132,55 @@ export function buildPurchaseWheelGroups(
     'group-2': ranked.slice(size, size * 2),
     'group-3': ranked.slice(size * 2, size * 3)
   };
+}
+
+/**
+ * Construye la lista de participantes de la ruleta de tandas a partir de `GET /api/tanda`
+ * contando tandas distintas no canceladas por clienta (excluye Blacklist y clientas excluidas).
+ */
+export function buildTandaWheelParticipantsFromTandas(
+  tandas: readonly TandaDto[],
+  clients: readonly ClientDto[],
+  minTandas: number = DEFAULT_MIN_TANDAS
+): WheelParticipant[] {
+  const requiredTandas = clampMinTandas(minTandas);
+  const clientsById = new Map<number, ClientDto>();
+  for (const client of clients) {
+    clientsById.set(client.id, client);
+  }
+
+  const byCustomer = new Map<number, { name: string; tandaIds: Set<string> }>();
+
+  for (const tanda of tandas) {
+    if ((tanda.status ?? '').trim().toLowerCase() === 'cancelled') continue;
+    for (const participant of tanda.participants ?? []) {
+      const clientId = participant.customerId;
+      const client = clientsById.get(clientId);
+      if (client && (client.tag ?? '').trim().toLowerCase() === 'blacklist') continue;
+
+      const resolvedName = (client?.name ?? participant.customerName ?? '').trim();
+      if (!resolvedName || isExcludedFromRoulettes(clientId, resolvedName)) continue;
+
+      let entry = byCustomer.get(clientId);
+      if (!entry) {
+        entry = { name: resolvedName, tandaIds: new Set<string>() };
+        byCustomer.set(clientId, entry);
+      }
+      entry.tandaIds.add(tanda.id);
+    }
+  }
+
+  return Array.from(byCustomer.entries())
+    .filter(([, entry]) => entry.tandaIds.size >= requiredTandas)
+    .sort((a, b) => {
+      const countDiff = b[1].tandaIds.size - a[1].tandaIds.size;
+      if (countDiff !== 0) return countDiff;
+      return a[1].name.localeCompare(b[1].name, 'es', { sensitivity: 'base' });
+    })
+    .map<WheelParticipant>(([clientId, entry]) => ({
+      clientId,
+      name: entry.name
+    }));
 }
 
 /**
