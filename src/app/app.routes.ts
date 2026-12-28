@@ -11,6 +11,11 @@ export const routes: Routes = [
         loadComponent: () => import('./features/client/tanda-view/tanda-view.component').then(m => m.TandaViewComponent)
     },
     {
+        path: 'admin/ruletas',
+        redirectTo: '/admin/raffles',
+        pathMatch: 'full'
+    },
+    {
         path: 'admin',
         loadComponent: () => import('./features/admin/layout/layout.component').then(m => m.LayoutComponent),
         canActivate: [authGuard],
