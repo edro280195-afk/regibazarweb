@@ -1,7 +1,8 @@
-import { Component, inject, signal, computed, ElementRef, ViewChild, OnInit, AfterViewInit } from '@angular/core';
+import { Component, inject, signal, computed, ElementRef, ViewChild, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { switchMap, map } from 'rxjs';
 import { RaffleService } from '../../../../core/services/raffle.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import {
@@ -10,250 +11,145 @@ import {
     UpdateRaffleDto,
     SelectWinnerDto,
     RaffleParticipantDto,
-    RaffleDrawDto
+    RaffleDrawDto,
+    RaffleCandidatePreviewDto
 } from '../../../../core/models';
 import { RaffleAnimationComponent } from '../raffle-animation/raffle-animation.component';
 import { gsap } from 'gsap';
+
 @Component({
     selector: 'app-raffle-detail',
     standalone: true,
     imports: [CommonModule, FormsModule, RaffleAnimationComponent],
+    styleUrl: './raffle-detail.component.css',
     template: `
-        <div class="relative min-h-[80vh] overflow-hidden -m-4 lg:-m-8 p-4 lg:p-8">
-            <div class="absolute inset-0 pointer-events-none z-[-1] overflow-hidden">
-                <div class="absolute inset-0 bg-gradient-to-br from-pink-50/50 via-purple-50/50 to-rose-50/50"></div>
-                <div class="absolute top-[10%] left-[5%] text-6xl animate-pulse-slow blur-[1px]">🎉</div>
-                <div class="absolute top-[20%] right-[20%] text-4xl animate-float-delayed">🎀</div>
-                <div class="absolute top-[75%] left-[15%] text-5xl animate-bounce-slow blur-[1px]">💖</div>
-            </div>
-            
-            <div class="space-y-6 relative z-10 max-w-7xl mx-auto">
-                <div class="flex items-center justify-between mb-8 animate-slide-down">
-                    <div class="flex items-center gap-2">
-                        <button (click)="goBack()" class="btn-coquette bg-white/50 backdrop-blur-md text-pink-600 px-4 py-2 rounded-xl border-white/60 hover:bg-pink-100 transition-colors flex items-center gap-2">
+        <div class="rf-detail-shell">
+            <div class="rf-detail-container">
+                <!-- Top Navigation & Actions -->
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <button type="button" (click)="goBack()" class="rf-btn-soft">
                             ← Volver
                         </button>
-                        
+
                         @if (!isNew() && raffle()) {
-                            <a [href]="'/live/' + raffle()!.id" target="_blank" class="btn-coquette bg-gradient-to-r from-pink-500 to-rose-500 text-white px-4 py-2 rounded-xl font-bold flex items-center gap-2 hover:scale-105 transition-transform">
-                                📺 Live
+                            <a [href]="'/live/' + raffle()!.id" target="_blank" class="rf-btn-primary">
+                                📺 Pantalla Live
                             </a>
+                            <span class="px-3.5 py-1.5 rounded-full text-xs font-black border"
+                                  [class]="isTandaRule() ? 'bg-purple-100 text-purple-900 border-purple-300' : 'bg-pink-100 text-pink-900 border-pink-300'">
+                                {{ isTandaRule() ? '🔁 Clientas de Tandas' : '🛍️ Clientas por Compras' }}
+                            </span>
                         }
                     </div>
-                    
-                    @if (!isNew() && raffle()?.status === 'Draft') {
-                        <button (click)="activateRaffle()" class="btn-coquette bg-green-500 text-white px-6 py-2 rounded-xl font-bold flex items-center gap-2 hover:bg-green-600 transition-colors">
-                            🚀 Activar Sorteo
-                        </button>
-                    }
-                    
-                    <!-- Wizard Progress -->
-                    <div class="flex items-center gap-4 bg-white/30 backdrop-blur-md p-2 rounded-2xl border border-white/40">
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        @if (!isNew() && raffle()?.status === 'Draft') {
+                            <button type="button" (click)="activateRaffle()" class="rf-btn-lilac">
+                                🚀 Activar Sorteo
+                            </button>
+                        }
+                        @if (!isNew() && raffle()) {
+                            <button type="button" (click)="confirmDelete()" [disabled]="deleting()" class="rf-btn-danger">
+                                🗑️ Eliminar
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <!-- Wizard Progress -->
+                <div class="flex items-center justify-center">
+                    <div class="rf-wizard-bar">
                         @for (step of [1, 2, 3]; track step) {
-                            <div class="flex items-center gap-2 px-4 py-1.5 rounded-xl transition-all duration-500"
-                                 [class]="currentStep() === step ? 'bg-pink-500 text-white shadow-lg shadow-pink-200 scale-105' : 'text-pink-400 opacity-60'">
+                            <button type="button" (click)="goToStep(step)"
+                                    class="rf-wizard-step-btn"
+                                    [class.is-active]="currentStep() === step">
                                 <span class="w-6 h-6 rounded-full border-2 border-current flex items-center justify-center text-xs font-black">{{ step }}</span>
-                                <span class="text-xs font-bold uppercase tracking-widest hidden md:inline">
-                                    {{ step === 1 ? 'Identidad' : step === 2 ? 'Filtros' : 'Finalizar' }}
+                                <span class="uppercase tracking-wider hidden sm:inline">
+                                    {{ step === 1 ? 'Identidad' : step === 2 ? 'Participantes' : 'Ruleta' }}
                                 </span>
-                            </div>
+                            </button>
                             @if (step < 3) {
-                                <div class="w-4 h-px bg-pink-200"></div>
+                                <div class="w-3 sm:w-5 h-px bg-pink-300"></div>
                             }
                         }
                     </div>
-                    
-                    <div class="w-24"></div> <!-- Spacer for symmetry -->
                 </div>
 
                 @if (loading()) {
-                    <div class="shimmer h-[500px] rounded-[3rem]"></div>
+                    <div class="shimmer h-[460px] rounded-[2rem]"></div>
                 } @else {
-                    <div class="relative min-h-[500px]">
-                        
+                    <div class="relative">
                         <!-- STEP 1: IDENTITY & PRIZE -->
                         <div id="step-1" class="wizard-step" [class.hidden]="currentStep() !== 1">
-                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
-                                <div class="card-coquette p-8 space-y-6 bg-white/60 backdrop-blur-xl border-white shadow-2xl">
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                                <div class="rf-panel space-y-5">
                                     <div class="space-y-1">
-                                        <h2 class="text-3xl font-black text-pink-900 font-display">Prepara tu Sorteo ✨</h2>
-                                        <p class="text-pink-500 font-medium text-sm italic">Define el nombre y el premio espectacular que entregarás</p>
+                                        <h2 class="text-2xl sm:text-3xl font-black text-pink-950 font-display">Prepara tu Sorteo ✨</h2>
+                                        <p class="text-pink-700 font-semibold text-sm">Define el nombre, premio y cantidad libre de ganadoras</p>
                                     </div>
 
-                                    <div class="space-y-5">
-                                        <div class="group">
-                                            <label class="label-coquette text-pink-800 font-black mb-2 block tracking-wide">Nombre del Evento</label>
-                                            <input class="input-coquette text-lg py-4 border-2 border-pink-50 focus:border-pink-300 transition-all bg-white/80" 
-                                                   [(ngModel)]="form.name" name="name" placeholder="Ej: Gran Sorteo VIP de Primavera 🌸" />
+                                    <div class="space-y-4">
+                                        <div>
+                                            <label class="rf-label">Nombre del Evento</label>
+                                            <input class="rf-input"
+                                                   [(ngModel)]="form.name" name="name"
+                                                   placeholder="Ej: Ruleta Clientas en 2+ Tandas 💖" />
                                         </div>
 
-                                        <div class="group">
-                                            <label class="label-coquette text-pink-800 font-black mb-2 block tracking-wide">Descripción del Premio</label>
-                                            <textarea class="input-coquette min-h-[120px] bg-white/80" 
+                                        <div>
+                                            <label class="rf-label">Descripción del Premio</label>
+                                            <textarea class="rf-input rf-textarea"
                                                       [(ngModel)]="form.description" name="description"
                                                       placeholder="Cuéntales qué ganarán..."></textarea>
                                         </div>
 
-                                        <div class="grid grid-cols-2 gap-4">
-                                            <div class="group">
-                                                <label class="label-coquette text-pink-800 font-black mb-2 block tracking-wide">Nº Ganadoras</label>
-                                                <input class="input-coquette py-3" type="number" min="1" max="50" [(ngModel)]="form.winnerCount" name="winnerCount" />
+                                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                            <div>
+                                                <label class="rf-label">🏆 Nº Ganadoras (libre)</label>
+                                                <div class="flex items-center gap-2">
+                                                    <button type="button" (click)="adjustFormWinnerCount(-1)" class="rf-step-btn">−</button>
+                                                    <input class="rf-input flex-1 text-center font-black"
+                                                           type="number" min="1" max="500" inputmode="numeric"
+                                                           [(ngModel)]="form.winnerCount" name="winnerCount"
+                                                           (ngModelChange)="syncSpinCountFromForm()" />
+                                                    <button type="button" (click)="adjustFormWinnerCount(1)" class="rf-step-btn">+</button>
+                                                </div>
                                             </div>
-                                            <div class="group">
-                                                <label class="label-coquette text-pink-800 font-black mb-2 block tracking-wide">Fecha del Evento</label>
-                                                <input class="input-coquette py-3" type="datetime-local" [(ngModel)]="form.raffleDate" name="raffleDate" />
+                                            <div>
+                                                <label class="rf-label">📅 Fecha del Evento</label>
+                                                <input class="rf-input" type="datetime-local"
+                                                       [(ngModel)]="form.raffleDate" name="raffleDate" />
                                             </div>
                                         </div>
                                     </div>
-                                    
-                                    <div class="pt-6">
-                                        <button (click)="goToStep(2)" class="btn-coquette w-full bg-pink-500 text-white py-4 rounded-2xl shadow-xl shadow-pink-200 font-black text-lg hover:bg-pink-600 transition-colors">
-                                            Siguiente: Definir Calificación ➔
+
+                                    <div class="pt-3">
+                                        <button type="button" (click)="goToStep(2)" class="rf-btn-primary w-full text-base">
+                                            Siguiente: Elegir Clientas (Compras o Tandas) ➔
                                         </button>
                                     </div>
                                 </div>
 
-                                <div class="space-y-6">
-                                    <div class="card-coquette p-8 bg-gradient-to-br from-pink-50 to-purple-50 border-white shadow-xl relative overflow-hidden group">
-                                        <div class="absolute -top-10 -right-10 text-9xl opacity-10 group-hover:rotate-12 transition-transform duration-700">🖼️</div>
-                                        <h3 class="text-xl font-black text-pink-900 mb-6 flex items-center gap-2">
-                                            <span>📸</span> Visuales del Sorteo
-                                        </h3>
-                                        
-                                        <div class="space-y-4">
-                                            <div class="group">
-                                                <label class="label-coquette text-pink-400 font-bold mb-1 block text-[10px] uppercase tracking-widest">URL Imagen Principal</label>
-                                                <input class="input-coquette py-2 text-sm" [(ngModel)]="form.imageUrl" name="imageUrl" placeholder="https://..." />
-                                            </div>
-                                            <div class="group">
-                                                <label class="label-coquette text-pink-400 font-bold mb-1 block text-[10px] uppercase tracking-widest">URL Imagen Social Share</label>
-                                                <input class="input-coquette py-2 text-sm" [(ngModel)]="form.socialShareImageUrl" name="socialShareImageUrl" placeholder="https://..." />
-                                            </div>
-                                            
-                                            <div class="aspect-video w-full rounded-2xl bg-white/40 border-2 border-dashed border-pink-200 overflow-hidden flex items-center justify-center relative">
-                                                @if (form.imageUrl) {
-                                                    <img [src]="form.imageUrl" class="w-full h-full object-cover" />
-                                                } @else {
-                                                    <div class="text-center p-6">
-                                                        <span class="text-4xl block mb-2 opacity-30">🎁</span>
-                                                        <p class="text-xs font-bold text-pink-300">Vista previa del sorteo</p>
-                                                    </div>
-                                                }
-                                            </div>
-                                        </div>
+                                <div class="rf-panel-tinted space-y-4">
+                                    <h3 class="text-lg font-black text-pink-950 flex items-center gap-2">
+                                        <span>📸</span> Visuales del Sorteo (Opcional)
+                                    </h3>
+                                    <div>
+                                        <label class="rf-label">URL Imagen Principal</label>
+                                        <input class="rf-input" [(ngModel)]="form.imageUrl" name="imageUrl" placeholder="https://..." />
                                     </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- STEP 2: ELIGIBILITY & REAL-TIME PREVIEW -->
-                        <div id="step-2" class="wizard-step" [class.hidden]="currentStep() !== 2">
-                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
-                                <div class="card-coquette p-8 space-y-6 bg-white/60 backdrop-blur-xl border-white shadow-2xl">
-                                    <div class="space-y-1">
-                                        <h2 class="text-3xl font-black text-pink-900 font-display">Reglas de Calificación 📏</h2>
-                                        <p class="text-pink-500 font-medium text-sm italic">Define quiénes tienen la oportunidad de ganar</p>
+                                    <div>
+                                        <label class="rf-label">URL Imagen Social Share</label>
+                                        <input class="rf-input" [(ngModel)]="form.socialShareImageUrl" name="socialShareImageUrl" placeholder="https://..." />
                                     </div>
-
-                                    <div class="space-y-6 pt-4">
-                                        <div class="p-4 rounded-2xl bg-pink-50/50 border border-pink-100">
-                                            <label class="label-coquette text-pink-800 font-black mb-4 block tracking-wide flex items-center gap-2">
-                                                <span>📅</span> Rango de fechas de compra
-                                            </label>
-                                            <div class="grid grid-cols-2 gap-4">
-                                                <div>
-                                                    <label class="text-[10px] font-black text-pink-400 uppercase tracking-widest mb-1 block">Desde</label>
-                                                    <input class="input-coquette py-2 text-sm" type="datetime-local" [(ngModel)]="form.dateRangeStart" name="dateRangeStart" (change)="evalParticipantsPreview()" />
-                                                </div>
-                                                <div>
-                                                    <label class="text-[10px] font-black text-pink-400 uppercase tracking-widest mb-1 block">Hasta</label>
-                                                    <input class="input-coquette py-2 text-sm" type="datetime-local" [(ngModel)]="form.dateRangeEnd" name="dateRangeEnd" (change)="evalParticipantsPreview()" />
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div class="grid grid-cols-2 gap-6">
-                                            <div class="group">
-                                                <label class="label-coquette text-pink-800 font-black mb-2 block tracking-wide">Monto Mínimo ($)</label>
-                                                <input class="input-coquette py-3" type="number" min="0" step="0.01" [(ngModel)]="form.minOrderTotal" name="minOrderTotal" (change)="evalParticipantsPreview()" />
-                                            </div>
-                                            <div class="group">
-                                                <label class="label-coquette text-pink-800 font-black mb-2 block tracking-wide">Compras Req.</label>
-                                                <input class="input-coquette py-3" type="number" min="1" [(ngModel)]="form.requiredPurchases" name="requiredPurchases" (change)="evalParticipantsPreview()" />
-                                            </div>
-                                        </div>
-
-                                        <div class="group">
-                                            <label class="label-coquette text-pink-800 font-black mb-2 block tracking-wide">Segmento de Clientas</label>
-                                            <select class="input-coquette py-3 bg-white/80" [(ngModel)]="form.clientFilter" name="clientFilter" (change)="evalParticipantsPreview()">
-                                                <option value="all">💖 Todas las clientas</option>
-                                                <option value="new">🌟 Solo clientas nuevas</option>
-                                                <option value="frequent">🔄 Solo clientas frecuentes</option>
-                                                <option value="newAndFrequent">💕 Nuevas + Frecuentes</option>
-                                                <option value="vip">👑 Solo VIP</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                    
-                                    <div class="flex gap-4 pt-6">
-                                        <button (click)="goToStep(1)" class="btn-coquette bg-pink-100 text-pink-600 px-6 py-4 rounded-2xl font-black">
-                                            Volver
-                                        </button>
-                                        <button (click)="goToStep(3)" class="btn-coquette flex-1 bg-pink-500 text-white py-4 rounded-2xl shadow-xl shadow-pink-200 font-black text-lg">
-                                            Siguiente: Animación ➔
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div class="space-y-6">
-                                    <div class="card-coquette p-8 bg-gradient-to-br from-purple-50 to-pink-50 border-white shadow-xl relative overflow-hidden group">
-                                        <div class="absolute -top-10 -right-10 text-9xl opacity-10 group-hover:rotate-12 transition-transform duration-700">🔍</div>
-                                        <h3 class="text-xl font-black text-pink-900 mb-6 flex items-center gap-2">
-                                            <span>💫</span> Impacto en Tiempo Real
-                                        </h3>
-                                        
-                                        <div class="text-center py-10 space-y-4">
-                                            @if (evaluatingPreview()) {
-                                                <div class="animate-pulse flex flex-col items-center gap-4">
-                                                    <div class="w-32 h-32 rounded-full bg-pink-200 flex items-center justify-center text-4xl">🔄</div>
-                                                    <p class="font-black text-pink-400 text-xl tracking-tighter">Analizando base de datos...</p>
-                                                </div>
-                                            } @else if (!raffleId || raffleId === 'new') {
-                                                <div class="relative inline-block">
-                                                    <div class="w-40 h-40 rounded-full bg-pink-50 shadow-inner flex flex-col items-center justify-center border-8 border-pink-100 overflow-hidden p-2 text-center opacity-70">
-                                                        <span class="text-4xl mb-2">💾</span>
-                                                        <span class="text-[10px] font-black text-pink-500 uppercase">Se calculará al guardar</span>
-                                                    </div>
-                                                </div>
-                                                <div class="space-y-1 mt-4">
-                                                    <p class="text-xl font-black text-pink-900 tracking-tight">Cálculo Pendiente</p>
-                                                    <p class="text-pink-400 font-bold text-sm">Guarda el sorteo para aplicar los filtros</p>
-                                                </div>
-                                            } @else {
-                                                <div class="relative inline-block">
-                                                    <div class="w-40 h-40 rounded-full bg-white shadow-2xl flex items-center justify-center border-8 border-pink-100 overflow-hidden">
-                                                        <span class="text-5xl font-black text-pink-600">{{ participantCountPreview() }}</span>
-                                                    </div>
-                                                    <div class="absolute -bottom-2 -right-2 w-12 h-12 rounded-full bg-green-500 text-white flex items-center justify-center text-2xl shadow-lg border-4 border-white animate-bounce">✓</div>
-                                                </div>
-                                                <div class="space-y-1 mt-4">
-                                                    <p class="text-2xl font-black text-pink-900 tracking-tight">Clientas Calificadas</p>
-                                                    <p class="text-pink-400 font-bold text-sm">Este sorteo tendrá un gran impacto en tu comunidad</p>
-                                                </div>
-                                            }
-                                        </div>
-
-                                        @if (participants().length > 0) {
-                                            <div class="mt-6 p-4 rounded-2xl bg-white/40 border border-white/60">
-                                                <p class="text-[10px] font-black text-pink-400 uppercase tracking-widest mb-3">Muestra de participantes</p>
-                                                <div class="flex flex-wrap gap-2">
-                                                    @for (p of participants().slice(0, 5); track p.clientId) {
-                                                        <span class="px-3 py-1 bg-pink-100 text-pink-600 rounded-lg text-xs font-bold">{{ p.client.name }}</span>
-                                                    }
-                                                    @if (participants().length > 5) {
-                                                        <span class="px-3 py-1 bg-purple-100 text-purple-600 rounded-lg text-xs font-bold">+{{ participants().length - 5 }} más</span>
-                                                    }
-                                                </div>
+                                    <div class="aspect-video w-full rounded-2xl bg-white border-2 border-dashed border-pink-300 overflow-hidden flex items-center justify-center">
+                                        @if (form.imageUrl) {
+                                            <img [src]="form.imageUrl" class="w-full h-full object-cover" alt="Vista previa" />
+                                        } @else {
+                                            <div class="text-center p-6">
+                                                <span class="text-4xl block mb-2">{{ isTandaRule() ? '🎡' : '🎁' }}</span>
+                                                <p class="text-xs font-bold text-pink-600">Vista previa del sorteo</p>
                                             </div>
                                         }
                                     </div>
@@ -261,165 +157,356 @@ import { gsap } from 'gsap';
                             </div>
                         </div>
 
-                        <!-- STEP 3: ANIMATION & FINAL REVIEW -->
-                        <div id="step-3" class="wizard-step" [class.hidden]="currentStep() !== 3">
-                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
-                                <div class="card-coquette p-8 space-y-6 bg-white/60 backdrop-blur-xl border-white shadow-2xl">
+                        <!-- STEP 2: ELIGIBILITY (PURCHASES OR TANDAS) & LIVE DB PREVIEW -->
+                        <div id="step-2" class="wizard-step" [class.hidden]="currentStep() !== 2">
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                                <div class="rf-panel space-y-5">
                                     <div class="space-y-1">
-                                        <h2 class="text-3xl font-black text-pink-900 font-display">Gran Final 🎬</h2>
-                                        <p class="text-pink-500 font-medium text-sm italic">Elige cómo se revelará la ganadora</p>
+                                        <h2 class="text-2xl sm:text-3xl font-black text-pink-950 font-display">Reglas de Calificación 📏</h2>
+                                        <p class="text-pink-700 font-semibold text-sm">Elige si la ruleta consulta pedidos entregados o participación en tandas</p>
                                     </div>
 
-                                    <div class="space-y-6 pt-4">
-                                        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-                                            <button (click)="form.animationType = 'roulette'" 
-                                                     class="p-4 rounded-2xl border-2 transition-all duration-300 text-center space-y-2 group"
-                                                     [class]="form.animationType === 'roulette' ? 'border-pink-500 bg-pink-50 shadow-lg' : 'border-pink-50 bg-white/50 grayscale hover:grayscale-0 hover:border-pink-200'">
-                                                 <span class="text-4xl block group-hover:scale-110 transition-transform">🎡</span>
-                                                 <span class="text-[10px] font-black text-pink-900 uppercase">Ruleta</span>
-                                             </button>
-                                             <button (click)="form.animationType = 'slot'" 
-                                                     class="p-4 rounded-2xl border-2 transition-all duration-300 text-center space-y-2 group"
-                                                     [class]="form.animationType === 'slot' ? 'border-purple-500 bg-purple-50 shadow-lg' : 'border-pink-50 bg-white/50 grayscale hover:grayscale-0 hover:border-pink-200'">
-                                                 <span class="text-4xl block group-hover:scale-110 transition-transform">🎰</span>
-                                                 <span class="text-[10px] font-black text-pink-900 uppercase">Slot</span>
-                                             </button>
-                                             <button (click)="form.animationType = 'elimination'" 
-                                                     class="p-4 rounded-2xl border-2 transition-all duration-300 text-center space-y-2 group"
-                                                     [class]="form.animationType === 'elimination' ? 'border-blue-500 bg-blue-50 shadow-lg' : 'border-pink-50 bg-white/50 grayscale hover:grayscale-0 hover:border-pink-200'">
-                                                 <span class="text-4xl block group-hover:scale-110 transition-transform">⚡</span>
-                                                 <span class="text-[10px] font-black text-pink-900 uppercase">Elimina</span>
-                                             </button>
-                                             <button (click)="form.animationType = 'confetti'" 
-                                                     class="p-4 rounded-2xl border-2 transition-all duration-300 text-center space-y-2 group"
-                                                     [class]="form.animationType === 'confetti' ? 'border-rose-500 bg-rose-50 shadow-lg' : 'border-pink-50 bg-white/50 grayscale hover:grayscale-0 hover:border-pink-200'">
-                                                 <span class="text-4xl block group-hover:scale-110 transition-transform">🎊</span>
-                                                 <span class="text-[10px] font-black text-pink-900 uppercase">Regalo</span>
-                                             </button>
-                                        </div>
-
-                                        <div class="card-coquette p-6 bg-white/40 border-pink-100 flex items-center justify-between">
-                                            <div>
-                                                <p class="text-xl font-black text-pink-900">{{ form.name || 'Sorteo sin nombre' }}</p>
-                                                <p class="text-sm font-bold text-pink-400">{{ participantCountPreview() }} participantes listos</p>
-                                            </div>
-                                            <span class="text-4xl">🪄</span>
-                                        </div>
-                                    </div>
-                                    
-                                    <div class="flex gap-4 pt-6">
-                                        <button (click)="goToStep(2)" class="btn-coquette bg-pink-100 text-pink-600 px-6 py-4 rounded-2xl font-black">
-                                            Volver
+                                    <!-- Selector de Fuente de Participantes -->
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <button type="button" (click)="setEligibilityMode('purchaseCount')"
+                                                class="rf-choice" [class.is-pink-active]="!isTandaRule()">
+                                            <p class="text-sm font-black text-pink-950">🛍️ Clientas por Compras</p>
+                                            <p class="text-xs text-pink-800/85 font-semibold mt-0.5">Filtra por pedidos entregados y monto</p>
                                         </button>
-                                        <button (click)="saveRaffle()" [disabled]="saving()" class="btn-coquette flex-1 bg-gradient-to-r from-pink-500 to-rose-500 text-white py-4 rounded-2xl shadow-xl shadow-pink-200 font-black text-lg">
-                                            @if (saving()) {
-                                                <span class="animate-spin inline-block">⏳</span> Creando...
-                                            } @else {
-                                                <span>✨</span> Finalizar y Guardar
-                                            }
+                                        <button type="button" (click)="setEligibilityMode('tandaCount')"
+                                                class="rf-choice" [class.is-lilac-active]="isTandaRule()">
+                                            <p class="text-sm font-black text-pink-950">🔁 Clientas en Tandas</p>
+                                            <p class="text-xs text-purple-900/85 font-semibold mt-0.5">Consulta tandas reales (ej. 2 o más tandas)</p>
+                                        </button>
+                                    </div>
+
+                                    @if (isTandaRule()) {
+                                        <div class="rf-subbox-lilac space-y-2.5">
+                                            <label class="rf-label">🔁 Mínimo de tandas distintas</label>
+                                            <div class="flex items-center gap-2 max-w-xs">
+                                                <button type="button" (click)="adjustRequiredCount(-1)" class="rf-step-btn rf-step-btn-lilac">−</button>
+                                                <input class="rf-input flex-1 text-center font-black"
+                                                       type="number" min="1" max="50" inputmode="numeric"
+                                                       [(ngModel)]="form.requiredPurchases" name="minTandas"
+                                                       (ngModelChange)="schedulePreview()" />
+                                                <button type="button" (click)="adjustRequiredCount(1)" class="rf-step-btn rf-step-btn-lilac">+</button>
+                                            </div>
+                                            <p class="text-xs text-purple-900/85 font-semibold">
+                                                Cuenta tandas distintas completadas y activas (excluye tandas canceladas de prueba automáticamente).
+                                            </p>
+                                        </div>
+                                    } @else {
+                                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                            <div>
+                                                <label class="rf-label">🛍️ Compras Requeridas</label>
+                                                <div class="flex items-center gap-2">
+                                                    <button type="button" (click)="adjustRequiredCount(-1)" class="rf-step-btn">−</button>
+                                                    <input class="rf-input flex-1 text-center font-black"
+                                                           type="number" min="1" inputmode="numeric"
+                                                           [(ngModel)]="form.requiredPurchases" name="requiredPurchases"
+                                                           (ngModelChange)="schedulePreview()" />
+                                                    <button type="button" (click)="adjustRequiredCount(1)" class="rf-step-btn">+</button>
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <label class="rf-label">💵 Monto Mín. por Pedido ($)</label>
+                                                <input class="rf-input" type="number" min="0" step="10" inputmode="decimal"
+                                                       [(ngModel)]="form.minOrderTotal" name="minOrderTotal"
+                                                       (ngModelChange)="schedulePreview()" />
+                                            </div>
+                                        </div>
+                                    }
+
+                                    <!-- Probabilidad configurable -->
+                                    <div class="rf-subbox space-y-2.5">
+                                        <label class="rf-label !mb-0">⚖️ Probabilidad en la ruleta</label>
+                                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                            <button type="button" (click)="setWeightedMode(true)"
+                                                    class="rf-choice" [class.is-pink-active]="form.useWeightedRandom">
+                                                <p class="text-xs font-black text-pink-950">
+                                                    ⚖️ Ponderada ({{ isTandaRule() ? 'por # de tandas' : 'por # de compras' }})
+                                                </p>
+                                                <p class="text-[11px] text-pink-800/85 font-semibold mt-0.5">
+                                                    {{ isTandaRule() ? '6 tandas = 6 boletos · 3 tandas = 3 boletos' : 'Más pedidos = más boletos en el sorteo' }}
+                                                </p>
+                                            </button>
+                                            <button type="button" (click)="setWeightedMode(false)"
+                                                    class="rf-choice" [class.is-lilac-active]="!form.useWeightedRandom">
+                                                <p class="text-xs font-black text-pink-950">🎯 Probabilidad igual (1:1)</p>
+                                                <p class="text-[11px] text-pink-800/85 font-semibold mt-0.5">Todas las calificadas tienen 1 boleto</p>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <!-- Rango de fechas opcional -->
+                                    <div class="rf-subbox space-y-3">
+                                        <label class="rf-label !mb-0">
+                                            📅 {{ isTandaRule() ? 'Rango de fechas de tandas (opcional)' : 'Rango de fechas de compra (opcional)' }}
+                                        </label>
+                                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                            <div>
+                                                <label class="text-[11px] font-black text-pink-700 uppercase tracking-wider mb-1 block">Desde</label>
+                                                <input class="rf-input" type="datetime-local"
+                                                       [(ngModel)]="form.dateRangeStart" name="dateRangeStart" (change)="schedulePreview()" />
+                                            </div>
+                                            <div>
+                                                <label class="text-[11px] font-black text-pink-700 uppercase tracking-wider mb-1 block">Hasta</label>
+                                                <input class="rf-input" type="datetime-local"
+                                                       [(ngModel)]="form.dateRangeEnd" name="dateRangeEnd" (change)="schedulePreview()" />
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label class="rf-label">Segmento de Clientas</label>
+                                        <select class="rf-input"
+                                                [(ngModel)]="form.clientFilter" name="clientFilter" (change)="schedulePreview()">
+                                            <option value="all">💖 Todas las clientas</option>
+                                            <option value="new">🌟 Solo clientas nuevas</option>
+                                            <option value="frequent">🔄 Solo clientas frecuentes</option>
+                                            <option value="newAndFrequent">💕 Nuevas + Frecuentes</option>
+                                            <option value="vip">👑 Solo VIP</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="flex gap-3 pt-2">
+                                        <button type="button" (click)="goToStep(1)" class="rf-btn-soft">
+                                            ← Volver
+                                        </button>
+                                        <button type="button" (click)="goToStep(3)" class="rf-btn-primary flex-1 text-base">
+                                            Siguiente: Animación ➔
                                         </button>
                                     </div>
                                 </div>
 
-                                <div class="space-y-6">
-                                    <div class="card-coquette p-4 bg-black border-pink-900/50 shadow-2xl relative overflow-hidden group min-h-[400px] flex flex-col">
-                                        <div class="absolute top-4 left-4 right-4 flex items-center justify-between z-10">
-                                            <span class="text-[10px] font-black text-pink-500 bg-pink-500/10 px-3 py-1 rounded-full border border-pink-500/20">LIVE PREVIEW</span>
-                                            <div class="flex gap-1">
-                                                <div class="w-2 h-2 rounded-full bg-red-500"></div>
-                                                <div class="w-2 h-2 rounded-full bg-yellow-500"></div>
-                                                <div class="w-2 h-2 rounded-full bg-green-500"></div>
+                                <!-- Live DB Preview Card -->
+                                <div class="rf-panel-tinted space-y-5">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <h3 class="text-lg font-black text-pink-950 flex items-center gap-2">
+                                            <span>💫</span> Vista Previa en Vivo (BD)
+                                        </h3>
+                                        <button type="button" (click)="runLivePreview()" [disabled]="evaluatingPreview()" class="rf-btn-soft !min-h-9 !py-1.5 !px-3.5 text-xs">
+                                            ↻ Actualizar
+                                        </button>
+                                    </div>
+
+                                    <div class="text-center py-3 space-y-3">
+                                        @if (evaluatingPreview()) {
+                                            <div class="animate-pulse flex flex-col items-center gap-3 py-6">
+                                                <div class="w-24 h-24 rounded-full bg-pink-200 flex items-center justify-center text-3xl">🔄</div>
+                                                <p class="font-black text-pink-700 text-base">Consultando base de datos...</p>
+                                            </div>
+                                        } @else {
+                                            <div class="flex items-center justify-center gap-4">
+                                                <div class="w-32 h-32 rounded-full bg-white shadow-lg flex flex-col items-center justify-center border-4 border-pink-300">
+                                                    <span class="text-4xl font-black text-pink-700">{{ previewQualifiedCount() }}</span>
+                                                    <span class="text-[10px] font-black text-pink-600 uppercase">Clientas</span>
+                                                </div>
+                                                <div class="w-28 h-28 rounded-full bg-white shadow-md flex flex-col items-center justify-center border-4 border-purple-300">
+                                                    <span class="text-3xl font-black text-purple-700">{{ previewTicketsCount() }}</span>
+                                                    <span class="text-[10px] font-black text-purple-600 uppercase">Boletos</span>
+                                                </div>
+                                            </div>
+                                            <p class="text-xs font-bold text-pink-900">
+                                                {{ form.useWeightedRandom ? 'Probabilidad ponderada activa' : 'Probabilidad igual 1:1 activa' }}
+                                                · Se elegirán <strong>{{ form.winnerCount }}</strong> {{ form.winnerCount === 1 ? 'ganadora' : 'ganadoras' }}
+                                            </p>
+                                        }
+                                    </div>
+
+                                    @if (liveCandidates().length > 0) {
+                                        <div class="rounded-2xl bg-white border border-pink-200 p-4 space-y-2.5 shadow-sm">
+                                            <p class="text-[11px] font-black text-pink-700 uppercase tracking-wider">
+                                                Clientas que entran a la ruleta ({{ liveCandidates().length }})
+                                            </p>
+                                            <div class="max-h-72 overflow-y-auto space-y-2 pr-1">
+                                                @for (c of liveCandidates(); track c.clientId; let i = $index) {
+                                                    <div class="flex items-start justify-between gap-2 bg-pink-50 rounded-xl px-3 py-2 border border-pink-200">
+                                                        <div class="min-w-0">
+                                                            <p class="text-xs font-black text-pink-950 truncate">
+                                                                <span class="text-pink-600 mr-1">#{{ i + 1 }}</span>{{ c.name }}
+                                                            </p>
+                                                            @if (c.tandaNames.length > 0) {
+                                                                <p class="text-[10px] text-pink-800/85 font-semibold truncate mt-0.5">
+                                                                    {{ c.tandaNames.join(' · ') }}
+                                                                </p>
+                                                            }
+                                                        </div>
+                                                        <div class="flex items-center gap-1 shrink-0">
+                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-white border border-pink-300 text-pink-800">
+                                                                {{ c.qualifyingCount }} {{ isTandaRule() ? (c.qualifyingCount === 1 ? 'tanda' : 'tandas') : (c.qualifyingCount === 1 ? 'compra' : 'compras') }}
+                                                            </span>
+                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-900 border border-purple-300">
+                                                                {{ c.tickets }}🎟️
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                }
                                             </div>
                                         </div>
-                                        
-                                        <div class="flex-1 flex items-center justify-center">
-                                            <app-raffle-animation
-                                                [participants]="previewParticipants()"
-                                                [animationType]="$any(form.animationType)"
-                                                [isPreview]="true">
-                                            </app-raffle-animation>
-                                        </div>
-
-                                        <div class="p-4 text-center">
-                                            <p class="text-[10px] font-bold text-pink-800/80 uppercase tracking-widest">Este es el espectáculo que verán tus clientas</p>
-                                        </div>
-                                    </div>
+                                    }
                                 </div>
                             </div>
                         </div>
 
-                    </div>
-                    
-                    <!-- Management View (Only if not new) -->
-                    @if (!isNew() && raffle()) {
-                        <div class="mt-12 space-y-12 animate-slide-up">
-                            <hr class="border-white/40" />
-                            
-                            <!-- Participant Management -->
-                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                                <div class="card-coquette p-8 bg-white/40 backdrop-blur-md border-white">
-                                    <div class="flex items-center justify-between mb-4">
-                                        <h2 class="text-2xl font-black text-pink-900 font-display flex items-center gap-3">
-                                            <span class="text-3xl">👥</span> Participantes
-                                        </h2>
-                                        <button (click)="evaluateRaffle()" [disabled]="evaluating()"
-                                                class="btn-coquette bg-purple-500 text-white px-6 py-2 rounded-full shadow-lg shadow-purple-200">
-                                            @if (evaluating()) {
-                                                <span class="animate-spin inline-block">⏳</span> Analizando...
+                        <!-- STEP 3: ANIMATION & FINAL REVIEW -->
+                        <div id="step-3" class="wizard-step" [class.hidden]="currentStep() !== 3">
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                                <div class="rf-panel space-y-5">
+                                    <div class="space-y-1">
+                                        <h2 class="text-2xl sm:text-3xl font-black text-pink-950 font-display">Gran Final 🎬</h2>
+                                        <p class="text-pink-700 font-semibold text-sm">Elige cómo se revelará cada ganadora</p>
+                                    </div>
+
+                                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                        <button type="button" (click)="form.animationType = 'roulette'"
+                                                class="rf-anim-tile" [class.is-active]="form.animationType === 'roulette'">
+                                            <span class="text-3xl block mb-1">🎡</span>
+                                            <span class="text-xs font-black uppercase">Ruleta</span>
+                                        </button>
+                                        <button type="button" (click)="form.animationType = 'slot'"
+                                                class="rf-anim-tile" [class.is-active]="form.animationType === 'slot'">
+                                            <span class="text-3xl block mb-1">🎰</span>
+                                            <span class="text-xs font-black uppercase">Slot</span>
+                                        </button>
+                                        <button type="button" (click)="form.animationType = 'elimination'"
+                                                class="rf-anim-tile" [class.is-active]="form.animationType === 'elimination'">
+                                            <span class="text-3xl block mb-1">⚡</span>
+                                            <span class="text-xs font-black uppercase">Elimina</span>
+                                        </button>
+                                        <button type="button" (click)="form.animationType = 'confetti'"
+                                                class="rf-anim-tile" [class.is-active]="form.animationType === 'confetti'">
+                                            <span class="text-3xl block mb-1">🎊</span>
+                                            <span class="text-xs font-black uppercase">Regalo</span>
+                                        </button>
+                                    </div>
+
+                                    <div class="rf-subbox space-y-1.5">
+                                        <p class="text-lg font-black text-pink-950">{{ form.name || 'Sorteo sin nombre' }}</p>
+                                        <p class="text-xs font-bold text-pink-800">
+                                            {{ isTandaRule() ? '🔁 Clientas con ≥ ' + form.requiredPurchases + ' tandas' : '🛍️ Clientas con ≥ ' + form.requiredPurchases + ' compras' }}
+                                            · {{ previewQualifiedCount() }} participantes · 🏆 {{ form.winnerCount }} {{ form.winnerCount === 1 ? 'ganadora' : 'ganadoras' }}
+                                            · {{ form.useWeightedRandom ? '⚖️ Ponderada' : '🎯 Igual 1:1' }}
+                                        </p>
+                                    </div>
+
+                                    <div class="flex gap-3 pt-2">
+                                        <button type="button" (click)="goToStep(2)" class="rf-btn-soft">
+                                            ← Volver
+                                        </button>
+                                        <button type="button" (click)="saveRaffle()" [disabled]="saving()" class="rf-btn-primary flex-1 text-base">
+                                            @if (saving()) {
+                                                <span>⏳ Guardando...</span>
                                             } @else {
-                                                <span>🔍</span> Actualizar Lista
+                                                <span>✨ {{ isNew() ? 'Guardar y Cargar Participantes' : 'Guardar Cambios' }}</span>
+                                            }
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="rf-preview-stage">
+                                    <div class="flex items-center justify-between px-2 pb-2 z-10">
+                                        <span class="text-[10px] font-black text-pink-300 bg-pink-500/20 px-3 py-1 rounded-full border border-pink-400/40">LIVE PREVIEW</span>
+                                        <span class="text-[11px] font-bold text-pink-200">{{ previewWheelParticipants().length }} en muestra</span>
+                                    </div>
+                                    <div class="flex-1 flex items-center justify-center">
+                                        <app-raffle-animation
+                                            [participants]="previewWheelParticipants()"
+                                            [animationType]="$any(form.animationType)"
+                                            [isPreview]="true">
+                                        </app-raffle-animation>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Management View (Only if saved) -->
+                    @if (!isNew() && raffle()) {
+                        <div class="mt-4 space-y-6">
+                            <hr class="border-pink-300/60" />
+
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                                <!-- Participants List -->
+                                <div class="rf-panel">
+                                    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                                        <div>
+                                            <h2 class="text-xl sm:text-2xl font-black text-pink-950 font-display flex items-center gap-2">
+                                                <span>👥</span> Participantes ({{ participants().length }})
+                                            </h2>
+                                            <p class="text-xs font-semibold text-pink-700">
+                                                {{ isTandaRule() ? 'Clientas calificadas por tandas reales' : 'Clientas calificadas por compras' }}
+                                            </p>
+                                        </div>
+                                        <button type="button" (click)="evaluateRaffle()" [disabled]="evaluating()" class="rf-btn-lilac !min-h-10 text-xs">
+                                            @if (evaluating()) {
+                                                <span>⏳ Actualizando...</span>
+                                            } @else {
+                                                <span>🔍 Actualizar desde BD</span>
                                             }
                                         </button>
                                     </div>
 
-                                    <!-- Filtro de participantes -->
-                                    <div class="relative mb-6">
-                                        <input type="text" 
+                                    <div class="relative mb-4">
+                                        <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-pink-500 pointer-events-none">🔎</span>
+                                        <input type="text"
                                                [value]="searchTerm()"
                                                (input)="onSearchChange($event)"
-                                               placeholder="Buscar clienta por nombre..." 
-                                               class="w-full pl-12 pr-4 py-3 bg-white/60 border border-white/80 rounded-2xl focus:ring-2 focus:ring-pink-300 focus:border-pink-300 outline-none transition-all font-medium text-pink-900 placeholder:text-pink-300">
-                                        <span class="absolute left-4 top-1/2 -translate-y-1/2 text-xl opacity-40">🔎</span>
+                                               placeholder="Buscar clienta por nombre..."
+                                               class="rf-input !pl-10">
                                     </div>
 
                                     @if (participants().length === 0) {
-                                        <div class="py-20 text-center space-y-4">
-                                            <span class="text-6xl block opacity-30">📪</span>
-                                            <p class="text-pink-400 font-bold uppercase tracking-widest text-xs">Sin participantes calificados</p>
+                                        <div class="py-14 text-center space-y-3">
+                                            <span class="text-5xl block">📪</span>
+                                            <p class="text-pink-700 font-bold text-sm">Sin participantes evaluados aún</p>
+                                            <button type="button" (click)="evaluateRaffle()" class="rf-btn-primary">
+                                                🔍 Consultar ahora
+                                            </button>
                                         </div>
                                     } @else {
-                                        <div class="space-y-3 max-h-[500px] overflow-y-auto pr-2 custom-scrollbar">
+                                        <div class="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
                                             @for (p of filteredParticipants(); track p.clientId) {
-                                                <div class="group flex items-center justify-between p-4 rounded-2xl bg-white/40 border border-white/60 hover:border-pink-200 hover:bg-pink-50/30 transition-all duration-300"
-                                                     [class.bg-yellow-50]="p.isWinner"
-                                                     [class.bg-pink-50/50]="isPreselected(p.clientId)">
-                                                    <div class="flex items-center gap-4">
-                                                        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-100 to-purple-100 flex items-center justify-center text-xl shadow-sm group-hover:scale-110 transition-transform">
-                                                            {{ p.isWinner ? '🏆' : '👑' }}
+                                                <div class="rf-participant-row" [class.is-winner]="p.isWinner">
+                                                    <div class="flex items-start gap-3 min-w-0">
+                                                        <div class="w-10 h-10 rounded-xl bg-pink-100 border border-pink-300 flex items-center justify-center text-lg shrink-0">
+                                                            {{ p.isWinner ? '🏆' : (isTandaRule() ? '🔁' : '👑') }}
                                                         </div>
-                                                        <div>
-                                                            <p class="font-black text-pink-900 transition-all">
-                                                               {{ p.client.name }}
-                                                               @if (isPreselected(p.clientId)) {
-                                                                   <span class="text-[8px] text-pink-300 ml-1">✨</span>
-                                                               }
+                                                        <div class="min-w-0">
+                                                            <p class="font-black text-pink-950 text-sm truncate">
+                                                                {{ p.client.name }}
+                                                                @if (isPreselected(p.clientId)) {
+                                                                    <span class="text-xs text-pink-500 ml-1">✨</span>
+                                                                }
                                                             </p>
-                                                            <p class="text-[10px] font-bold text-pink-400 uppercase">{{ p.qualifyingOrders }} compras calificadas</p>
+                                                            <p class="text-xs font-bold text-pink-800 mt-0.5">
+                                                                @if (isTandaRule()) {
+                                                                    {{ p.qualifyingOrders }} {{ p.qualifyingOrders === 1 ? 'tanda' : 'tandas' }}
+                                                                } @else {
+                                                                    {{ p.qualifyingOrders }} {{ p.qualifyingOrders === 1 ? 'compra calificada' : 'compras calificadas' }}
+                                                                }
+                                                                · {{ spinWeighted() ? (p.qualifyingOrders || 1) : 1 }} {{ (spinWeighted() ? (p.qualifyingOrders || 1) : 1) === 1 ? 'boleto' : 'boletos' }}
+                                                            </p>
+                                                            @if (p.tandaNames && p.tandaNames.length > 0) {
+                                                                <p class="text-[11px] text-purple-800 font-semibold mt-0.5 break-words">
+                                                                    {{ p.tandaNames.join(' · ') }}
+                                                                </p>
+                                                            }
                                                         </div>
                                                     </div>
-                                                    
-                                                    <div class="flex items-center gap-3">
+
+                                                    <div class="flex items-center gap-2 shrink-0">
                                                         @if (p.isWinner) {
-                                                            <span class="px-3 py-1 bg-yellow-200 text-yellow-800 rounded-lg text-[10px] font-black uppercase tracking-tighter">GANADORA</span>
+                                                            <span class="px-2.5 py-1 bg-amber-200 text-amber-950 border border-amber-400 rounded-lg text-[10px] font-black uppercase">GANADORA</span>
                                                         }
-                                                        
-                                                        <label class="relative inline-flex items-center cursor-pointer group/check">
-                                                            <input type="checkbox" 
-                                                                   class="sr-only peer" 
+
+                                                        <label class="relative inline-flex items-center cursor-pointer" title="Preseleccionar (interno)">
+                                                            <input type="checkbox"
+                                                                   class="sr-only peer"
                                                                    [checked]="isPreselected(p.clientId)"
                                                                    (change)="togglePreselected(p.clientId)">
-                                                            <div class="w-10 h-10 bg-white/60 border-2 border-white peer-checked:bg-pink-500 peer-checked:border-pink-200 rounded-xl flex items-center justify-center transition-all shadow-sm group-hover/check:scale-110 group-hover/check:border-pink-200">
-                                                                <span class="text-white text-lg opacity-0 peer-checked:opacity-100 transition-opacity">✨</span>
+                                                            <div class="w-9 h-9 bg-white border-2 border-pink-300 peer-checked:bg-pink-600 peer-checked:border-pink-600 rounded-xl flex items-center justify-center transition-all">
+                                                                <span class="text-white text-sm opacity-0 peer-checked:opacity-100 transition-opacity">✨</span>
                                                             </div>
                                                         </label>
                                                     </div>
@@ -429,83 +516,145 @@ import { gsap } from 'gsap';
                                     }
                                 </div>
 
-                                <div class="card-coquette p-8 bg-gradient-to-br from-pink-600 to-rose-600 text-white border-transparent shadow-pink-200 shadow-2xl relative overflow-hidden">
-                                    <div class="absolute -top-20 -right-20 text-[15rem] opacity-10 pointer-events-none">🎰</div>
-                                    <h2 class="text-2xl font-black font-display mb-8 flex items-center gap-3">
-                                        <span class="text-3xl">🏁</span> Ejecutar Sorteo
+                                <!-- Arena / Execute Raffle Panel -->
+                                <div class="rf-arena-card">
+                                    <div class="absolute -top-12 -right-12 text-[10rem] opacity-15 pointer-events-none select-none">🎡</div>
+                                    <h2 class="text-2xl font-black font-display mb-5 flex items-center gap-2.5 relative z-10 text-white">
+                                        <span>🎡</span> Ejecutar Ruleta
                                     </h2>
 
                                     @if (participants().length === 0) {
-                                        <p class="text-pink-100 font-bold text-center py-20 bg-black/10 rounded-3xl border border-white/10">Primero evalúa los participantes para abrir la arena de sorteo</p>
+                                        <p class="text-pink-100 font-bold text-center py-14 bg-black/20 rounded-2xl border border-white/25 relative z-10">
+                                            Primero actualiza la lista de participantes para habilitar la ruleta.
+                                        </p>
                                     } @else {
-                                        <div class="space-y-6 relative z-10">
+                                        <div class="space-y-5 relative z-10">
+                                            @if (raffle()?.status !== 'Completed' && availableParticipants().length > 0) {
+                                                <div class="rf-arena-subpanel space-y-4">
+                                                    <div class="flex items-center justify-between gap-2 text-xs font-bold text-pink-100">
+                                                        <span>Disponibles en ruleta: <strong class="text-white">{{ availableParticipants().length }}</strong></span>
+                                                        <span>Total boletos: <strong class="text-white">{{ activeTicketsTotal() }}</strong></span>
+                                                    </div>
+
+                                                    <!-- Cantidad libre de ganadoras -->
+                                                    <div>
+                                                        <label class="text-[11px] font-black uppercase tracking-wider text-pink-100 block mb-2">
+                                                            🏆 ¿Cuántas ganadoras sacar en este giro?
+                                                        </label>
+                                                        <div class="flex items-center gap-2">
+                                                            <button type="button" (click)="adjustSpinWinnerCount(-1)" class="rf-arena-step-btn">−</button>
+                                                            <input type="number" min="1" [max]="availableParticipants().length" inputmode="numeric"
+                                                                   [ngModel]="spinWinnerCount()"
+                                                                   (ngModelChange)="onSpinWinnerCountChange($event)"
+                                                                   class="flex-1 min-h-11 rounded-xl bg-white text-pink-950 text-center font-black text-lg px-3 border-2 border-pink-200 outline-none" />
+                                                            <button type="button" (click)="adjustSpinWinnerCount(1)" class="rf-arena-step-btn">+</button>
+                                                        </div>
+                                                    </div>
+
+                                                    <!-- Switch Ponderada vs Igual 1:1 -->
+                                                    <div>
+                                                        <label class="text-[11px] font-black uppercase tracking-wider text-pink-100 block mb-2">
+                                                            ⚖️ Modo de probabilidad
+                                                        </label>
+                                                        <div class="grid grid-cols-2 gap-2">
+                                                            <button type="button" (click)="onSpinWeightedToggle(true)"
+                                                                    class="rf-arena-mode-btn" [class.is-selected]="spinWeighted()">
+                                                                ⚖️ Ponderada
+                                                            </button>
+                                                            <button type="button" (click)="onSpinWeightedToggle(false)"
+                                                                    class="rf-arena-mode-btn" [class.is-selected]="!spinWeighted()">
+                                                                🎯 Igual (1:1)
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                                                        <button type="button" (click)="selectRandomWinners()" class="rf-btn-white-hero w-full min-h-14 text-base">
+                                                            🎡 Girar Ruleta Aquí
+                                                        </button>
+                                                        <a [href]="'/live/' + raffleId + '?winners=' + spinWinnerCount() + '&weighted=' + (spinWeighted() ? '1' : '0')" target="_blank" class="rf-arena-ghost-btn w-full">
+                                                            📺 Abrir en Live
+                                                        </a>
+                                                    </div>
+                                                </div>
+                                            }
+
+                                            <!-- Ganadoras ya seleccionadas -->
                                             @if (allWinners().length > 0) {
-                                                <div class="bg-white/10 backdrop-blur-md p-6 rounded-3xl border border-white/20 space-y-4">
-                                                    <p class="text-xs font-black uppercase tracking-[0.2em] text-pink-200 text-center">Ganadoras Seleccionadas</p>
+                                                <div class="rf-arena-subpanel space-y-4">
+                                                    <div class="flex items-center justify-between gap-2">
+                                                        <p class="text-xs font-black uppercase tracking-[0.16em] text-amber-200">
+                                                            Ganadoras Seleccionadas ({{ allWinners().length }})
+                                                        </p>
+                                                        @if (raffle()?.status !== 'Completed') {
+                                                            <button type="button" (click)="resetDraws()" [disabled]="resetting()"
+                                                                    class="text-xs font-black bg-white/20 hover:bg-white/30 border border-white/40 text-white px-3 py-1 rounded-full cursor-pointer">
+                                                                {{ resetting() ? '⏳...' : '🔄 Reiniciar' }}
+                                                            </button>
+                                                        }
+                                                    </div>
+
                                                     <div class="space-y-2">
-                                                        @for (w of allWinners(); track w.id) {
-                                                            <div class="flex items-center gap-3 p-3 bg-white/20 rounded-2xl border border-white/30">
-                                                                <span class="text-2xl">👑</span>
-                                                                <span class="font-black text-lg">{{ w.client.name }}</span>
+                                                        @for (w of allWinners(); track w.id; let idx = $index) {
+                                                            <div class="flex items-center justify-between gap-3 p-3 bg-white/15 rounded-2xl border border-white/30">
+                                                                <div class="flex items-center gap-2.5 min-w-0">
+                                                                    <span class="text-xl">👑</span>
+                                                                    <span class="font-black text-base text-white truncate">#{{ idx + 1 }} {{ w.client.name }}</span>
+                                                                </div>
+                                                                <span class="text-[11px] font-black bg-white text-pink-900 px-2.5 py-0.5 rounded-full shrink-0">
+                                                                    {{ w.qualifyingOrders }} {{ isTandaRule() ? 'tandas' : 'compras' }}
+                                                                </span>
                                                             </div>
                                                         }
                                                     </div>
-                                                    
-                                                    @if (raffle()?.status === 'Active') {
-                                                        <div class="space-y-4 mt-6">
-                                                            <button (click)="announceWinner()" [disabled]="announcing()" class="w-full bg-yellow-400 text-yellow-900 py-4 rounded-2xl font-black text-lg hover:bg-yellow-300 transition-colors shadow-xl shadow-yellow-900/20">
+
+                                                    @if (raffle()?.status !== 'Completed') {
+                                                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+                                                            <button type="button" (click)="announceWinner()" [disabled]="announcing()" class="rf-arena-gold-btn w-full">
                                                                 @if (announcing()) {
-                                                                    <span class="animate-spin inline-block">⏳</span> Anunciando...
+                                                                    <span>⏳ Anunciando...</span>
                                                                 } @else {
-                                                                    <span>📢</span> Finalizar y Anunciar
+                                                                    <span>📢 Finalizar y Anunciar</span>
                                                                 }
                                                             </button>
-
-                                                            <button (click)="generateAndDownload()" class="w-full bg-white/20 border border-white/40 text-white py-3 rounded-2xl font-bold hover:bg-white/30 transition-all">
-                                                                📸 Generar Imagen para Historias
+                                                            <button type="button" (click)="generateAndDownload()" class="rf-arena-ghost-btn w-full !min-h-12 text-sm">
+                                                                📸 Imagen para Historias
                                                             </button>
                                                         </div>
                                                     } @else {
-                                                        <div class="mt-6 p-4 bg-green-500/20 border border-green-500/40 rounded-2xl text-center">
-                                                            <p class="text-sm font-black text-green-200 uppercase tracking-widest mb-2">Sorteo Finalizado ✨</p>
-                                                            <button (click)="generateAndDownload()" class="text-xs font-bold text-white underline decoration-pink-500 underline-offset-4">Descargar imagen de ganadoras</button>
+                                                        <div class="p-4 bg-white/15 border border-white/30 rounded-2xl text-center space-y-2">
+                                                            <p class="text-xs font-black text-amber-200 uppercase tracking-widest">Sorteo Finalizado ✨</p>
+                                                            <button type="button" (click)="generateAndDownload()"
+                                                                    class="text-xs font-black text-white underline underline-offset-4 cursor-pointer">
+                                                                📥 Descargar imagen de ganadoras
+                                                            </button>
                                                         </div>
                                                     }
                                                 </div>
-                                            } @else {
-                                                <div class="text-center p-6 bg-white/10 rounded-3xl border border-white/20">
-                                                    <p class="text-4xl font-black mb-2">{{ participantCountPreview() }}</p>
-                                                    <p class="text-xs font-bold text-pink-200 uppercase tracking-widest">Clientas listas para el azar</p>
-                                                </div>
-
-                                                <a [href]="'/live/' + raffleId" target="_blank" class="block w-full bg-white text-pink-600 py-6 rounded-[2rem] font-black text-2xl text-center hover:scale-105 transition-all shadow-2xl shadow-pink-900/40">
-                                                    📺 IR A LIVE
-                                                </a>
                                             }
                                         </div>
                                     }
                                 </div>
                             </div>
 
-                            <!-- Social Canvas Section (Only if completed) -->
+                            <!-- Social Canvas Section -->
                             @if (showImageCanvas()) {
-                                <div class="card-coquette p-10 bg-white/40 backdrop-blur-md border-white animate-slide-up">
-                                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-                                        <div class="space-y-6">
-                                            <h2 class="text-4xl font-black text-pink-900 font-display">Arte de Victoria 🎨</h2>
-                                            <p class="text-pink-500 font-medium">Hemos generado una imagen espectacular para que la compartas en tus redes sociales. El diseño es automático y de primer nivel.</p>
-                                            <div class="flex gap-4">
-                                                <button (click)="downloadSocialImage()" class="btn-coquette bg-pink-500 text-white px-8 py-4 rounded-2xl shadow-xl shadow-pink-200 font-black flex items-center gap-3">
-                                                    <span>📥</span> Descargar para Instagram
+                                <div class="rf-panel">
+                                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
+                                        <div class="space-y-4">
+                                            <h2 class="text-3xl font-black text-pink-950 font-display">Arte de Victoria 🎨</h2>
+                                            <p class="text-pink-800 font-semibold text-sm">Imagen lista para compartir a tus ganadoras en redes sociales.</p>
+                                            <div class="flex flex-wrap gap-3">
+                                                <button type="button" (click)="downloadSocialImage()" class="rf-btn-primary">
+                                                    📥 Descargar PNG
                                                 </button>
-                                                <button (click)="showImageCanvas.set(false)" class="btn-coquette bg-pink-100 text-pink-600 px-6 py-4 rounded-2xl font-black">
+                                                <button type="button" (click)="showImageCanvas.set(false)" class="rf-btn-soft">
                                                     Cerrar
                                                 </button>
                                             </div>
                                         </div>
-                                        <div class="relative group">
-                                            <canvas #socialCanvas class="w-full rounded-3xl shadow-[0_30px_60px_-15px_rgba(236,72,153,0.3)] border-4 border-white group-hover:scale-[1.02] transition-transform duration-500"></canvas>
-                                            <div class="absolute inset-0 rounded-3xl bg-gradient-to-t from-pink-500/20 to-transparent pointer-events-none"></div>
+                                        <div>
+                                            <canvas #socialCanvas class="w-full rounded-3xl shadow-xl border-4 border-pink-200"></canvas>
                                         </div>
                                     </div>
                                 </div>
@@ -513,19 +662,19 @@ import { gsap } from 'gsap';
 
                             <!-- History Section -->
                             @if (draws().length > 0) {
-                                <div class="space-y-6">
-                                    <h3 class="text-2xl font-black text-pink-900 font-display flex items-center gap-2">
-                                        <span>📜</span> Historial de este Evento
+                                <div class="space-y-4">
+                                    <h3 class="text-xl font-black text-pink-950 font-display flex items-center gap-2">
+                                        <span>📜</span> Historial de Giros ({{ draws().length }})
                                     </h3>
-                                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                                         @for (d of draws(); track d.id) {
-                                            <div class="card-coquette p-5 bg-white/40 border-white/60 hover:border-pink-200 transition-colors">
-                                                <p class="text-lg font-black text-pink-900">{{ d.winner.name }}</p>
-                                                <p class="text-[10px] font-bold text-pink-400 uppercase tracking-widest mb-3">
+                                            <div class="rf-panel !p-4">
+                                                <p class="text-base font-black text-pink-950">{{ d.winner?.name || 'Participante' }}</p>
+                                                <p class="text-[11px] font-bold text-pink-600 uppercase tracking-wider mt-1">
                                                     {{ getDrawDate(d.drawDate) }} • {{ d.selectionMethod }}
                                                 </p>
                                                 @if (d.notes) {
-                                                    <p class="text-xs text-pink-600 italic mt-2 bg-pink-50 p-3 rounded-xl">"{{ d.notes }}"</p>
+                                                    <p class="text-xs text-pink-800 italic mt-2 bg-pink-50 border border-pink-200 p-2.5 rounded-xl">"{{ d.notes }}"</p>
                                                 }
                                             </div>
                                         }
@@ -544,6 +693,7 @@ import { gsap } from 'gsap';
                 [participants]="animationParticipants()"
                 [animationType]="animType"
                 [winnerNames]="animationWinnerNames()"
+                [customTitle]="raffle()?.name"
                 (close)="onAnimationClose()"
                 (startRequested)="handleStartRequested()">
             </app-raffle-animation>
@@ -552,11 +702,14 @@ import { gsap } from 'gsap';
         <canvas #socialCanvas class="hidden" style="display: none;"></canvas>
     `
 })
-export class RaffleDetailComponent implements OnInit, AfterViewInit {
+export class RaffleDetailComponent implements OnInit, OnDestroy {
     private readonly raffleService = inject(RaffleService);
     private readonly toast = inject(ToastService);
     private readonly route = inject(ActivatedRoute);
     private readonly router = inject(Router);
+
+    private previewTimer: ReturnType<typeof setTimeout> | null = null;
+    private autoOpenWheel = false;
 
     raffle = signal<RaffleDetailDto | null>(null);
     participants = signal<RaffleParticipantDto[]>([]);
@@ -568,6 +721,7 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
     announcing = signal(false);
     saving = signal(false);
     deleting = signal(false);
+    resetting = signal(false);
     isNew = signal(false);
     manualWinnerId = signal<number | null>(null);
     showAnimation = signal(false);
@@ -575,6 +729,14 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
     animationParticipants = signal<{ id: string; name: string }[]>([]);
     animationWinners = signal<string[]>([]);
     showImageCanvas = signal(false);
+
+    spinWinnerCount = signal(1);
+    spinWeighted = signal(true);
+
+    evaluatingPreview = signal(false);
+    liveCandidates = signal<RaffleCandidatePreviewDto[]>([]);
+    previewQualifiedCount = signal(0);
+    previewTicketsCount = signal(0);
 
     searchTerm = signal('');
     filteredParticipants = computed(() => {
@@ -585,15 +747,28 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
     });
 
     currentStep = signal(1);
-    evaluatingPreview = signal(false);
-    participantCountPreview = signal<number | string>(0);
-    
-    previewParticipants = signal<any[]>([
-        { id: '1', name: 'Ana Garcia' },
-        { id: '2', name: 'Maria Lopez' },
-        { id: '3', name: 'Sofia Ruiz' },
-        { id: '4', name: 'Laura Martinez' }
-    ]);
+
+    previewWheelParticipants = computed(() => {
+        const live = this.liveCandidates();
+        if (live.length > 0) {
+            return live.slice(0, 24).map(c => ({ id: c.clientId.toString(), name: c.name }));
+        }
+        const saved = this.participants();
+        if (saved.length > 0) {
+            return saved.slice(0, 24).map(p => ({ id: p.clientId.toString(), name: p.client.name }));
+        }
+        return [
+            { id: '1', name: 'Saldaña Maru' },
+            { id: '2', name: 'Wendy Garcia' },
+            { id: '3', name: 'Melanye Gari' },
+            { id: '4', name: 'Rubi Vara' }
+        ];
+    });
+
+    activeTicketsTotal = computed(() => {
+        const weighted = this.spinWeighted();
+        return this.availableParticipants().reduce((sum, p) => sum + (weighted ? Math.max(1, p.qualifyingOrders || 1) : 1), 0);
+    });
 
     @ViewChild('socialCanvas') socialCanvas!: ElementRef<HTMLCanvasElement>;
     @ViewChild('raffleAnim') raffleAnim?: RaffleAnimationComponent;
@@ -605,8 +780,8 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
     }
 
     allWinners = (): RaffleParticipantDto[] => this.participants().filter(p => p.isWinner);
-
     availableParticipants = (): RaffleParticipantDto[] => this.participants().filter(p => !p.isWinner);
+    isTandaRule = (): boolean => (this.form.eligibilityRule || '').toLowerCase() === 'tandacount';
 
     form = {
         name: '',
@@ -614,9 +789,11 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         imageUrl: '',
         socialShareImageUrl: '',
         animationType: 'roulette',
-        requiredPurchases: 1,
+        eligibilityRule: 'purchaseCount',
+        requiredPurchases: 2,
         minOrderTotal: 0,
         clientFilter: 'all',
+        useWeightedRandom: true,
         winnerCount: 1,
         dateRangeStart: '',
         dateRangeEnd: '',
@@ -628,12 +805,16 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
     ngOnInit() {
         this.route.paramMap.subscribe(params => {
             this.raffleId = params.get('id');
+            const qp = this.route.snapshot.queryParamMap;
+            this.autoOpenWheel = qp.get('openWheel') === '1';
+
             if (this.raffleId === 'new') {
                 this.isNew.set(true);
                 this.loading.set(false);
-                const today = new Date();
-                today.setDate(today.getDate() + 7);
-                this.form.raffleDate = today.toISOString().slice(0, 16);
+                const now = new Date();
+                this.form.raffleDate = this.toLocalDateTimeInput(now);
+                this.applyPresetFromQueryParams(qp);
+                this.runLivePreview();
             } else {
                 this.isNew.set(false);
                 this.loadRaffle();
@@ -641,26 +822,164 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         });
     }
 
-    ngAfterViewInit() {
-        setTimeout(() => {
-            gsap.from('.card-coquette', {
-                y: 50,
-                opacity: 0,
-                duration: 0.8,
-                stagger: 0.1,
-                ease: "back.out(1.5)"
-            });
-        }, 100);
+    ngOnDestroy() {
+        if (this.previewTimer) clearTimeout(this.previewTimer);
     }
 
-    onSearchChange(event: any) {
-        this.searchTerm.set(event.target.value);
+    private toLocalDateTimeInput(date: Date): string {
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    private applyPresetFromQueryParams(qp: { get(name: string): string | null }) {
+        const preset = qp.get('preset');
+        if (!preset) return;
+
+        if (preset === 'tandas') {
+            const minTandas = Math.max(1, Number(qp.get('minTandas') || 2));
+            const winners = Math.max(1, Number(qp.get('winners') || 1));
+            const weighted = qp.get('weighted') !== '0';
+            this.form.eligibilityRule = 'tandaCount';
+            this.form.requiredPurchases = minTandas;
+            this.form.winnerCount = winners;
+            this.form.useWeightedRandom = weighted;
+            this.form.animationType = 'roulette';
+            this.form.name = `Ruleta Clientas en ${minTandas}+ Tandas 💖`;
+            this.form.description = `Sorteo especial para las clientas que han participado en ${minTandas} o más tandas reales.`;
+            this.currentStep.set(2);
+        } else if (preset === 'compras-1') {
+            this.form.eligibilityRule = 'purchaseCount';
+            this.form.requiredPurchases = 10;
+            this.form.winnerCount = 3;
+            this.form.useWeightedRandom = true;
+            this.form.animationType = 'roulette';
+            this.form.name = 'Ruleta 1 · Top Clientas con más Pedidos 👑';
+            this.form.description = 'Sorteo VIP para las clientas con más compras entregadas.';
+        } else if (preset === 'compras-2') {
+            this.form.eligibilityRule = 'purchaseCount';
+            this.form.requiredPurchases = 5;
+            this.form.winnerCount = 3;
+            this.form.useWeightedRandom = true;
+            this.form.animationType = 'roulette';
+            this.form.name = 'Ruleta 2 · Clientas Frecuentes 💎';
+            this.form.description = 'Sorteo para clientas frecuentes con 5 o más compras.';
+        } else if (preset === 'compras-3') {
+            this.form.eligibilityRule = 'purchaseCount';
+            this.form.requiredPurchases = 2;
+            this.form.winnerCount = 3;
+            this.form.useWeightedRandom = true;
+            this.form.animationType = 'roulette';
+            this.form.name = 'Ruleta 3 · Comunidad con Compras 🌸';
+            this.form.description = 'Sorteo para clientas con 2 o más pedidos entregados.';
+        }
+        this.spinWinnerCount.set(this.form.winnerCount);
+        this.spinWeighted.set(this.form.useWeightedRandom);
+    }
+
+    setEligibilityMode(rule: 'purchaseCount' | 'tandaCount') {
+        this.form.eligibilityRule = rule;
+        if (rule === 'tandaCount') {
+            if (!this.form.requiredPurchases || this.form.requiredPurchases < 1) {
+                this.form.requiredPurchases = 2;
+            } else if (this.isNew() && this.form.requiredPurchases === 1) {
+                this.form.requiredPurchases = 2;
+            }
+            if (this.isNew() && !this.form.name) {
+                this.form.name = `Ruleta Clientas en ${this.form.requiredPurchases}+ Tandas 💖`;
+            }
+        }
+        this.schedulePreview();
+    }
+
+    setWeightedMode(weighted: boolean) {
+        this.form.useWeightedRandom = weighted;
+        this.spinWeighted.set(weighted);
+        this.schedulePreview();
+    }
+
+    adjustFormWinnerCount(delta: number) {
+        const next = Math.max(1, Math.min(500, (Number(this.form.winnerCount) || 1) + delta));
+        this.form.winnerCount = next;
+        this.syncSpinCountFromForm();
+    }
+
+    syncSpinCountFromForm() {
+        const parsed = Math.max(1, Math.floor(Number(this.form.winnerCount) || 1));
+        this.form.winnerCount = parsed;
+        const maxAvail = this.availableParticipants().length;
+        this.spinWinnerCount.set(maxAvail > 0 ? Math.min(parsed, maxAvail) : parsed);
+    }
+
+    adjustRequiredCount(delta: number) {
+        this.form.requiredPurchases = Math.max(1, Math.min(100, (Number(this.form.requiredPurchases) || 1) + delta));
+        this.schedulePreview();
+    }
+
+    adjustSpinWinnerCount(delta: number) {
+        const max = Math.max(1, this.availableParticipants().length);
+        const next = Math.max(1, Math.min(max, this.spinWinnerCount() + delta));
+        this.spinWinnerCount.set(next);
+    }
+
+    onSpinWinnerCountChange(val: number | string) {
+        const max = Math.max(1, this.availableParticipants().length);
+        const parsed = Math.max(1, Math.min(max, Math.floor(Number(val) || 1)));
+        this.spinWinnerCount.set(parsed);
+    }
+
+    onSpinWeightedToggle(weighted: boolean) {
+        this.spinWeighted.set(weighted);
+        this.form.useWeightedRandom = weighted;
+        if (!this.isNew() && this.raffleId) {
+            this.raffleService.updateRaffle(this.raffleId, {
+                useWeightedRandom: weighted,
+                maxEntriesPerClient: weighted ? undefined : 1
+            }).subscribe({
+                next: (updated) => this.raffle.set(updated),
+                error: () => {}
+            });
+        }
+    }
+
+    schedulePreview() {
+        if (this.previewTimer) clearTimeout(this.previewTimer);
+        this.previewTimer = setTimeout(() => this.runLivePreview(), 250);
+    }
+
+    runLivePreview() {
+        this.evaluatingPreview.set(true);
+        this.raffleService.previewCandidates({
+            eligibilityRule: this.form.eligibilityRule || 'purchaseCount',
+            requiredPurchases: Math.max(1, Math.floor(Number(this.form.requiredPurchases) || 1)),
+            minOrderTotal: !this.isTandaRule() && this.form.minOrderTotal > 0 ? this.form.minOrderTotal : undefined,
+            dateRangeStart: this.form.dateRangeStart ? new Date(this.form.dateRangeStart).toISOString() : undefined,
+            dateRangeEnd: this.form.dateRangeEnd ? new Date(this.form.dateRangeEnd).toISOString() : undefined,
+            clientSegmentFilter: this.form.clientFilter || 'all',
+            excludeBlacklisted: true,
+            useWeightedRandom: this.form.useWeightedRandom,
+            maxEntriesPerClient: this.form.useWeightedRandom ? undefined : 1
+        }).subscribe({
+            next: (res) => {
+                this.liveCandidates.set(res.candidates);
+                this.previewQualifiedCount.set(res.totalQualified);
+                this.previewTicketsCount.set(res.totalTickets);
+                this.evaluatingPreview.set(false);
+            },
+            error: () => {
+                this.evaluatingPreview.set(false);
+            }
+        });
+    }
+
+    onSearchChange(event: Event) {
+        const input = event.target as HTMLInputElement;
+        this.searchTerm.set(input.value);
     }
 
     isPreselected(clientId: number): boolean {
         const raffle = this.raffle();
         if (!raffle || !raffle.preselectedWinnerIds) return false;
-        const ids = raffle.preselectedWinnerIds.split(',').map(s => parseInt(s.trim()));
+        const ids = raffle.preselectedWinnerIds.split(',').map(s => parseInt(s.trim(), 10));
         return ids.includes(clientId);
     }
 
@@ -668,19 +987,19 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         if (!this.raffleId) return;
         const raffle = this.raffle();
         if (!raffle) return;
-        
-        let ids = raffle.preselectedWinnerIds ? raffle.preselectedWinnerIds.split(',').map(s => parseInt(s.trim())).filter(id => !isNaN(id)) : [];
+
+        let ids = raffle.preselectedWinnerIds
+            ? raffle.preselectedWinnerIds.split(',').map(s => parseInt(s.trim(), 10)).filter(id => !isNaN(id))
+            : [];
         if (ids.includes(clientId)) {
             ids = ids.filter(id => id !== clientId);
         } else {
             ids.push(clientId);
         }
-        
+
         const newPreselected = ids.join(',');
         this.raffleService.updateRaffle(this.raffleId, { preselectedWinnerIds: newPreselected }).subscribe({
-            next: () => {
-                this.loadRaffle();
-            }
+            next: () => this.loadRaffle()
         });
     }
 
@@ -696,11 +1015,16 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
                 this.form.description = data.description || '';
                 this.form.imageUrl = data.imageUrl || '';
                 this.form.socialShareImageUrl = data.socialShareImageUrl || '';
-                this.form.animationType = data.animationType;
-                this.form.requiredPurchases = data.requiredPurchases;
+                this.form.animationType = data.animationType || 'roulette';
+                this.form.eligibilityRule = data.eligibilityRule || 'purchaseCount';
+                this.form.requiredPurchases = data.requiredPurchases || (this.isTandaRule() ? 2 : 1);
                 this.form.winnerCount = data.winnerCount || 1;
                 this.form.minOrderTotal = data.minOrderTotal || 0;
-                if (data.newClientsOnly && data.frequentClientsOnly) {
+                this.form.useWeightedRandom = data.useWeightedRandom ?? (data.maxEntriesPerClient !== 1);
+
+                if (data.clientSegmentFilter && data.clientSegmentFilter !== 'all') {
+                    this.form.clientFilter = data.clientSegmentFilter;
+                } else if (data.newClientsOnly && data.frequentClientsOnly) {
                     this.form.clientFilter = 'newAndFrequent';
                 } else if (data.newClientsOnly) {
                     this.form.clientFilter = 'new';
@@ -711,11 +1035,28 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
                 } else {
                     this.form.clientFilter = 'all';
                 }
-                this.form.dateRangeStart = data.dateRangeStart ? new Date(data.dateRangeStart).toISOString().slice(0, 16) : '';
-                this.form.dateRangeEnd = data.dateRangeEnd ? new Date(data.dateRangeEnd).toISOString().slice(0, 16) : '';
-                this.form.raffleDate = new Date(data.raffleDate).toISOString().slice(0, 16);
+
+                this.form.dateRangeStart = data.dateRangeStart ? this.toLocalDateTimeInput(new Date(data.dateRangeStart)) : '';
+                this.form.dateRangeEnd = data.dateRangeEnd ? this.toLocalDateTimeInput(new Date(data.dateRangeEnd)) : '';
+                this.form.raffleDate = this.toLocalDateTimeInput(new Date(data.raffleDate));
+
+                const availableCount = (data.participants || []).filter(p => !p.isWinner).length;
+                const remainingPlanned = Math.max(1, (data.winnerCount || 1) - (data.participants || []).filter(p => p.isWinner).length);
+                this.spinWinnerCount.set(availableCount > 0 ? Math.min(remainingPlanned, availableCount) : (data.winnerCount || 1));
+                this.spinWeighted.set(this.form.useWeightedRandom);
+
+                this.previewQualifiedCount.set(data.participants?.length || 0);
+                this.previewTicketsCount.set(
+                    (data.participants || []).reduce((acc, p) => acc + (this.form.useWeightedRandom ? Math.max(1, p.qualifyingOrders || 1) : 1), 0)
+                );
+
                 this.loading.set(false);
                 this.refreshing.set(false);
+
+                if (this.autoOpenWheel && availableCount > 0 && data.status !== 'Completed') {
+                    this.autoOpenWheel = false;
+                    this.selectRandomWinners();
+                }
             },
             error: () => {
                 this.toast.error('Error al cargar el sorteo');
@@ -732,18 +1073,21 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         }
 
         const dto: CreateRaffleDto = {
-            name: this.form.name,
+            name: this.form.name.trim(),
             description: this.form.description,
             imageUrl: this.form.imageUrl,
             socialShareImageUrl: this.form.socialShareImageUrl,
             animationType: this.form.animationType,
-            requiredPurchases: this.form.requiredPurchases,
-            winnerCount: this.form.winnerCount,
-            minOrderTotal: this.form.minOrderTotal > 0 ? this.form.minOrderTotal : undefined,
+            eligibilityRule: this.form.eligibilityRule,
+            requiredPurchases: Math.max(1, Math.floor(Number(this.form.requiredPurchases) || 1)),
+            winnerCount: Math.max(1, Math.floor(Number(this.form.winnerCount) || 1)),
+            minOrderTotal: !this.isTandaRule() && this.form.minOrderTotal > 0 ? this.form.minOrderTotal : undefined,
             clientSegmentFilter: this.form.clientFilter,
             newClientsOnly: this.form.clientFilter === 'new' || this.form.clientFilter === 'newAndFrequent',
             frequentClientsOnly: this.form.clientFilter === 'frequent' || this.form.clientFilter === 'newAndFrequent',
             vipOnly: this.form.clientFilter === 'vip',
+            useWeightedRandom: this.form.useWeightedRandom,
+            maxEntriesPerClient: this.form.useWeightedRandom ? undefined : 1,
             dateRangeStart: this.form.dateRangeStart ? new Date(this.form.dateRangeStart).toISOString() : undefined,
             dateRangeEnd: this.form.dateRangeEnd ? new Date(this.form.dateRangeEnd).toISOString() : undefined,
             raffleDate: new Date(this.form.raffleDate).toISOString()
@@ -752,28 +1096,38 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         this.saving.set(true);
 
         if (this.isNew()) {
-            this.raffleService.createRaffle(dto).subscribe({
-                next: (data) => {
-                    this.toast.success('Sorteo creado exitosamente');
+            this.raffleService.createRaffle(dto).pipe(
+                switchMap(created =>
+                    this.raffleService.evaluateRaffle(created.id).pipe(
+                        map(() => created.id)
+                    )
+                )
+            ).subscribe({
+                next: (createdId) => {
+                    this.toast.success('Sorteo creado y participantes cargados ✨');
                     this.saving.set(false);
-                    this.router.navigate(['/admin/raffles']);
+                    this.router.navigate(['/admin/raffles', createdId]);
                 },
-                error: () => {
-                    this.toast.error('Error al crear el sorteo');
+                error: (err) => {
+                    this.toast.error(err.error?.message || 'Error al crear el sorteo');
                     this.saving.set(false);
                 }
             });
         } else if (this.raffleId) {
-            this.raffleService.updateRaffle(this.raffleId, dto as UpdateRaffleDto).subscribe({
-                next: (updated) => {
-                    this.raffle.set(updated);
-                    this.toast.success('Sorteo actualizado ✨');
+            this.raffleService.updateRaffle(this.raffleId, dto as UpdateRaffleDto).pipe(
+                switchMap(updated =>
+                    this.raffleService.evaluateRaffle(updated.id).pipe(
+                        map(() => updated.id)
+                    )
+                )
+            ).subscribe({
+                next: () => {
+                    this.toast.success('Sorteo y participantes actualizados ✨');
                     this.saving.set(false);
-                    // Solo refrescamos si es necesario, pero intentamos no resetear todo el formulario
-                    // para evitar el salto visual
+                    this.loadRaffle();
                 },
-                error: () => {
-                    this.toast.error('Error al actualizar');
+                error: (err) => {
+                    this.toast.error(err.error?.message || 'Error al actualizar');
                     this.saving.set(false);
                 }
             });
@@ -785,8 +1139,7 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         this.raffleService.updateRaffle(this.raffleId, { status: 'Active' }).subscribe({
             next: (updated) => {
                 this.raffle.set(updated);
-                this.toast.success('Sorteo activado');
-                // No llamamos a loadRaffle para evitar el "refresco" brusco de la página
+                this.toast.success('Sorteo activado 💖');
             },
             error: () => this.toast.error('Error al activar')
         });
@@ -798,8 +1151,12 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         this.raffleService.evaluateRaffle(this.raffleId).subscribe({
             next: (result) => {
                 this.participants.set(result.qualifiedParticipants);
-                this.participantCountPreview.set(result.totalQualified);
-                this.toast.success(`${result.totalQualified} clientas califican`);
+                this.previewQualifiedCount.set(result.totalQualified);
+                const avail = result.qualifiedParticipants.filter(p => !p.isWinner).length;
+                if (avail > 0 && this.spinWinnerCount() > avail) {
+                    this.spinWinnerCount.set(avail);
+                }
+                this.toast.success(`${result.totalQualified} clientas califican ✨`);
                 this.evaluating.set(false);
             },
             error: (err) => {
@@ -809,99 +1166,80 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         });
     }
 
-    evalParticipantsPreview() {
-        if (!this.raffleId && !this.isNew()) return;
-        
-        this.evaluatingPreview.set(true);
-        
-        // Use a slight delay to avoid flickering and make it feel like "analysis"
-        setTimeout(() => {
-            const dto: CreateRaffleDto = {
-                name: this.form.name || 'Temp',
-                description: this.form.description,
-                imageUrl: this.form.imageUrl,
-                animationType: this.form.animationType,
-                requiredPurchases: this.form.requiredPurchases,
-                winnerCount: this.form.winnerCount,
-                minOrderTotal: this.form.minOrderTotal > 0 ? this.form.minOrderTotal : undefined,
-                newClientsOnly: this.form.clientFilter === 'new' || this.form.clientFilter === 'newAndFrequent',
-                frequentClientsOnly: this.form.clientFilter === 'frequent' || this.form.clientFilter === 'newAndFrequent',
-                vipOnly: this.form.clientFilter === 'vip',
-                dateRangeStart: this.form.dateRangeStart ? new Date(this.form.dateRangeStart).toISOString() : undefined,
-                dateRangeEnd: this.form.dateRangeEnd ? new Date(this.form.dateRangeEnd).toISOString() : undefined,
-                raffleDate: new Date(this.form.raffleDate).toISOString()
-            };
+    resetDraws() {
+        if (!this.raffleId || this.resetting()) return;
+        if (!confirm('¿Reiniciar las ganadoras seleccionadas de este sorteo para volver a girar la ruleta?')) return;
 
-            // If it's new, we don't have an ID yet, so we just mock or skip real server eval
-            // In a real app, we might have a 'preview' endpoint. 
-            // Here I'll just trigger evaluateRaffle if we have an ID.
-            if (this.raffleId && this.raffleId !== 'new') {
-                this.raffleService.evaluateRaffle(this.raffleId).subscribe({
-                    next: (res) => {
-                        this.participantCountPreview.set(res.totalQualified);
-                        this.participants.set(res.qualifiedParticipants);
-                        this.evaluatingPreview.set(false);
-                    },
-                    error: () => this.evaluatingPreview.set(false)
-                });
-            } else {
-                // Cannot evaluate without creating first, show UX text
-                this.participantCountPreview.set('Se calculará al guardar');
-                this.evaluatingPreview.set(false);
+        this.resetting.set(true);
+        this.raffleService.resetDraws(this.raffleId).subscribe({
+            next: () => {
+                this.toast.success('Sorteo reiniciado, listo para girar de nuevo 🎡');
+                this.resetting.set(false);
+                this.loadRaffle();
+            },
+            error: (err) => {
+                this.toast.error(err.error?.message || 'Error al reiniciar');
+                this.resetting.set(false);
             }
-        }, 800);
+        });
     }
 
     goToStep(step: number) {
         if (step > this.currentStep()) {
-            // Validate current step
-            if (this.currentStep() === 1 && !this.form.name) {
+            if (this.currentStep() === 1 && !this.form.name.trim()) {
                 this.toast.error('El nombre es obligatorio');
                 return;
             }
         }
 
-        const outDir = step > this.currentStep() ? -50 : 50;
-        const inDir = step > this.currentStep() ? 50 : -50;
+        const outDir = step > this.currentStep() ? -36 : 36;
+        const inDir = step > this.currentStep() ? 36 : -36;
 
         gsap.to(`#step-${this.currentStep()}`, {
             x: outDir,
             opacity: 0,
-            duration: 0.3,
+            duration: 0.2,
             ease: 'power2.in',
             onComplete: () => {
                 this.currentStep.set(step);
-                gsap.fromTo(`#step-${step}`, 
+                gsap.fromTo(
+                    `#step-${step}`,
                     { x: inDir, opacity: 0 },
-                    { x: 0, opacity: 1, duration: 0.5, ease: 'power2.out' }
+                    { x: 0, opacity: 1, duration: 0.3, ease: 'power2.out' }
                 );
             }
         });
 
         if (step === 2) {
-            this.evalParticipantsPreview();
+            this.runLivePreview();
         }
     }
 
     selectRandomWinners() {
-        if (!this.raffleId || this.participants().length === 0) return;
-        
-        // Just show animation modal, winner will be selected on "Start"
-        this.animationParticipants.set(this.participants().map(p => ({ id: p.clientId.toString(), name: p.client.name })));
-        this.animationWinnerNames.set([]); // Empty triggers "Real" mode
+        const available = this.availableParticipants();
+        if (!this.raffleId || available.length === 0) {
+            this.toast.error('No hay participantes disponibles para girar');
+            return;
+        }
+
+        this.animationParticipants.set(available.map(p => ({ id: p.clientId.toString(), name: p.client.name })));
+        this.animationWinnerNames.set([]);
         this.showAnimation.set(true);
     }
 
     handleStartRequested() {
         if (!this.raffleId) return;
 
-        const isTanda = this.raffle()?.shuffleTandaTurns;
-        const count = this.form.winnerCount;
+        const isTandaShuffle = this.raffle()?.shuffleTandaTurns;
+        const count = Math.max(1, Math.min(this.availableParticipants().length, this.spinWinnerCount()));
+        const useWeightedRandom = this.spinWeighted();
 
-        if (isTanda) {
+        if (isTandaShuffle) {
             this.raffleService.shuffleTandaTurns(this.raffleId, { selectionMethod: 'tandaShuffle' }).subscribe({
                 next: (res) => {
-                    const winnerNames = res.turnAssignments.map((t: any) => t.clientName);
+                    const winnerNames = [...res.turnAssignments]
+                        .sort((a, b) => a.newTurn - b.newTurn)
+                        .map(t => t.clientName);
                     this.animationWinnerNames.set(winnerNames.length > 0 ? winnerNames : ['Tanda']);
                     this.raffleAnim?.setWinnerAndStart(this.animationWinnerNames());
                     this.loadRaffle();
@@ -913,17 +1251,19 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
                 }
             });
         } else {
-            this.raffleService.selectWinner(this.raffleId, { selectionMethod: 'random', count }).subscribe({
+            this.raffleService.selectWinner(this.raffleId, {
+                selectionMethod: 'random',
+                count,
+                useWeightedRandom
+            }).subscribe({
                 next: (draws) => {
-                    const winnerNames = draws.map(d => d.winner.name);
+                    const winnerNames = draws.map(d => d.winner?.name || 'Ganadora');
                     this.animationWinnerNames.set(winnerNames);
                     this.raffleAnim?.setWinnerAndStart(winnerNames);
-                    
                     this.refreshing.set(true);
-                    this.loadRaffle();
                 },
                 error: (err) => {
-                    this.toast.error(err.error?.message || 'Error al seleccionar');
+                    this.toast.error(err.error?.message || 'Error al seleccionar ganadoras');
                     this.showAnimation.set(false);
                 }
             });
@@ -932,7 +1272,7 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
 
     generateAndDownload() {
         this.drawSocialCanvas();
-        setTimeout(() => this.downloadSocialImage(), 500);
+        setTimeout(() => this.downloadSocialImage(), 300);
     }
 
     selectManualWinner() {
@@ -944,7 +1284,7 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         };
         this.raffleService.selectWinner(this.raffleId, dto).subscribe({
             next: (draws) => {
-                const winnerNames = draws.map(d => d.winner.name);
+                const winnerNames = draws.map(d => d.winner?.name || 'Ganadora');
                 this.toast.success(`${winnerNames[0]} seleccionada`);
                 this.refreshing.set(true);
                 this.loadRaffle();
@@ -953,9 +1293,8 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
                     this.animationParticipants.set(this.participants().map(p => ({ id: p.clientId.toString(), name: p.client.name })));
                     this.animationWinnerNames.set(winnerNames);
                     this.showAnimation.set(true);
-                    // Force start since winner is already known
-                    setTimeout(() => this.raffleAnim?.setWinnerAndStart(winnerNames), 500);
-                }, 500);
+                    setTimeout(() => this.raffleAnim?.setWinnerAndStart(winnerNames), 400);
+                }, 400);
             },
             error: (err) => {
                 this.toast.error(err.error?.message || 'Error al seleccionar');
@@ -975,8 +1314,6 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         this.showAnimation.set(false);
         this.animationWinnerNames.set([]);
         this.animationWinners.set([]);
-        
-        // Refresh data to show new winner in list
         this.refreshing.set(true);
         this.loadRaffle();
     }
@@ -986,13 +1323,10 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         this.announcing.set(true);
         this.raffleService.announceWinner(this.raffleId).subscribe({
             next: () => {
-                this.toast.success('Ganadoras anunciadas exitosamente');
+                this.toast.success('Ganadoras anunciadas exitosamente ✨');
+                this.announcing.set(false);
                 this.refreshing.set(true);
                 this.loadRaffle();
-                const winners = this.allWinners();
-                if (winners.length > 0) {
-                    setTimeout(() => this.showWinnerAnimation(winners.map(w => w.client.name)), 500);
-                }
             },
             error: () => {
                 this.toast.error('Error al anunciar');
@@ -1019,7 +1353,6 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
 
         const W = 1080, H = 1080;
 
-        // Background - Coquette gradient
         const bgGrad = ctx.createLinearGradient(0, 0, W, H);
         bgGrad.addColorStop(0, '#fce7f3');
         bgGrad.addColorStop(0.5, '#fdf2f8');
@@ -1027,128 +1360,89 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, W, H);
 
-        // Decorative orbes
         ctx.globalAlpha = 0.4;
-        
-        // Pink orb top-right
         const orb1 = ctx.createRadialGradient(850, 200, 0, 850, 200, 300);
         orb1.addColorStop(0, '#f9a8d4');
         orb1.addColorStop(1, 'transparent');
         ctx.fillStyle = orb1;
         ctx.fillRect(0, 0, W, H);
-        
-        // Purple orb bottom-left
+
         const orb2 = ctx.createRadialGradient(200, 850, 0, 200, 850, 250);
         orb2.addColorStop(0, '#c4b5fd');
         orb2.addColorStop(1, 'transparent');
         ctx.fillStyle = orb2;
         ctx.fillRect(0, 0, W, H);
-        
         ctx.globalAlpha = 1;
 
-        // Floating elements
-        ctx.font = '60px sans-serif';
-        ctx.globalAlpha = 0.3;
-        ctx.fillText('✨', 120, 180);
-        ctx.fillText('💖', 900, 200);
-        ctx.fillText('🌸', 150, 900);
-        ctx.fillText('🎀', 880, 880);
-        ctx.globalAlpha = 1;
-
-        // Main card
         const cardPadding = 80;
         const cardW = W - cardPadding * 2;
         const cardH = H - cardPadding * 2;
-        
+
         ctx.beginPath();
         ctx.roundRect(cardPadding, cardPadding, cardW, cardH, 40);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
         ctx.fill();
         ctx.strokeStyle = '#f9a8d4';
         ctx.lineWidth = 3;
         ctx.stroke();
 
-        // Inner decorative border
         ctx.beginPath();
         ctx.roundRect(cardPadding + 20, cardPadding + 20, cardW - 40, cardH - 40, 30);
         ctx.strokeStyle = '#fbcfe8';
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        // REGI BAZAR header
-        const pinkGrad = ctx.createLinearGradient(W/2 - 200, 0, W/2 + 200, 0);
+        const pinkGrad = ctx.createLinearGradient(W / 2 - 200, 0, W / 2 + 200, 0);
         pinkGrad.addColorStop(0, '#db2777');
         pinkGrad.addColorStop(0.5, '#ec4899');
         pinkGrad.addColorStop(1, '#db2777');
-        
+
         ctx.fillStyle = pinkGrad;
         ctx.font = 'bold 28px "Poppins", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('✨ REGI BAZAR ✨', W / 2, 200);
+        ctx.fillText('✨ REGI BAZAR ✨', W / 2, 195);
 
-        // WINNER title
-        ctx.fillStyle = '#be185d';
-        ctx.font = '900 90px "Poppins", sans-serif';
-        ctx.fillText('GANADORA', W / 2, 320);
-
-        // Decorative line
-        ctx.fillStyle = '#f9a8d4';
-        ctx.fillRect(W/2 - 120, 350, 240, 4);
-
-        // Raffle name
-        ctx.fillStyle = '#831843';
-        ctx.font = 'italic 500 32px "Poppins", sans-serif';
-        ctx.fillText(this.raffle()?.name || 'Sorteo Especial', W / 2, 420);
-
-        // Winner name
         const winners = this.allWinners();
+        ctx.fillStyle = '#be185d';
+        ctx.font = '900 76px "Poppins", sans-serif';
+        ctx.fillText(winners.length === 1 ? 'GANADORA' : 'GANADORAS', W / 2, 295);
+
+        ctx.fillStyle = '#f9a8d4';
+        ctx.fillRect(W / 2 - 120, 325, 240, 4);
+
+        ctx.fillStyle = '#831843';
+        ctx.font = 'italic 600 30px "Poppins", sans-serif';
+        ctx.fillText(this.raffle()?.name || 'Sorteo Especial', W / 2, 390);
+
         if (winners.length > 0) {
-            ctx.shadowColor = '#ec4899';
-            ctx.shadowBlur = 20;
-            ctx.fillStyle = '#db2777';
-            ctx.font = `900 ${winners.length <= 2 ? 80 : 60}px "Poppins", sans-serif`;
-            ctx.fillText(winners[0].client.name.toUpperCase(), W / 2, 550);
-            ctx.shadowBlur = 0;
-            
-            if (winners.length > 1) {
-                ctx.font = '600 40px "Poppins", sans-serif';
-                ctx.fillStyle = '#be185d';
-                winners.slice(1).forEach((w, i) => {
-                    ctx.fillText(w.client.name.toUpperCase(), W / 2, 620 + i * 50);
-                });
-            }
+            const fontSize = winners.length <= 2 ? 64 : winners.length <= 5 ? 44 : 32;
+            const lineStep = winners.length <= 2 ? 78 : winners.length <= 5 ? 58 : 44;
+            const startY = winners.length === 1 ? 545 : Math.max(465, 580 - ((winners.length - 1) * lineStep) / 2);
+
+            winners.slice(0, 8).forEach((w, i) => {
+                ctx.shadowColor = 'rgba(236, 72, 153, 0.35)';
+                ctx.shadowBlur = 14;
+                ctx.fillStyle = i === 0 ? '#db2777' : '#be185d';
+                ctx.font = `900 ${fontSize}px "Poppins", sans-serif`;
+                ctx.fillText(`${winners.length > 1 ? `#${i + 1} ` : ''}${w.client.name.toUpperCase()}`, W / 2, startY + i * lineStep);
+                ctx.shadowBlur = 0;
+            });
         }
 
-        // Footer
-        ctx.font = '600 24px "Poppins", sans-serif';
+        ctx.font = '600 22px "Poppins", sans-serif';
         ctx.fillStyle = '#9d174d';
-        ctx.fillText('Nuevo Laredo, NL', W / 2, 880);
+        ctx.fillText('Nuevo Laredo, Tamps.', W / 2, 885);
 
-        ctx.font = '500 20px "Poppins", sans-serif';
+        ctx.font = '600 20px "Poppins", sans-serif';
         ctx.fillStyle = '#db2777';
-        ctx.fillText('#REGIBAZAR', W / 2, 920);
+        ctx.fillText('#REGIBAZAR', W / 2, 922);
 
-        // Date
-        ctx.font = '400 18px "Poppins", sans-serif';
+        ctx.font = '500 18px "Poppins", sans-serif';
         ctx.fillStyle = '#831843';
-        ctx.globalAlpha = 0.6;
+        ctx.globalAlpha = 0.65;
         const todayText = new Date().toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' });
-        ctx.fillText(todayText, W / 2, 960);
+        ctx.fillText(todayText, W / 2, 958);
         ctx.globalAlpha = 1;
-    }
-
-    roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-        ctx.beginPath();
-        ctx.moveTo(x + r, y);
-        ctx.lineTo(x + w - r, y);
-        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-        ctx.lineTo(x + w, y + h - r);
-        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-        ctx.lineTo(x + r, y + h);
-        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-        ctx.lineTo(x, y + r);
-        ctx.quadraticCurveTo(x, y, x + r, y);
-        ctx.closePath();
     }
 
     downloadSocialImage() {
@@ -1157,16 +1451,16 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
         link.download = `sorteo-${this.raffle()?.name || 'ganadoras'}-${Date.now()}.png`;
         link.href = canvas.toDataURL('image/png');
         link.click();
-        this.toast.success('Imagen descargada');
+        this.toast.success('Imagen descargada ✨');
     }
 
     confirmDelete() {
         const status = this.raffle()?.status;
-        let msg = '¿Estás segura de eliminar este sorteo? Se borrarán TODAS las participantes, entradas y sorteos. Esta acción NO se puede deshacer.';
+        let msg = '¿Estás segura de eliminar este sorteo? Se borrarán todas las participantes y registros. Esta acción no se puede deshacer.';
         if (status === 'Active') {
-            msg = '⚠️ Este sorteo está ACTIVO. Se eliminarán todas las participantes evaluadas, entradas y el sorteo. ¿Continuar?';
+            msg = '⚠️ Este sorteo está ACTIVO. Se eliminarán todas las participantes evaluadas y el sorteo. ¿Continuar?';
         } else if (status === 'Completed') {
-            msg = '🏆 Este sorteo ya tiene ganadora anunciada. Se eliminará TODO incluyendo las ganadoras seleccionadas. ¿Continuar?';
+            msg = '🏆 Este sorteo ya tiene ganadora anunciada. Se eliminará todo incluyendo las ganadoras. ¿Continuar?';
         }
         if (confirm(msg)) {
             this.deleteRaffle();
@@ -1186,26 +1480,6 @@ export class RaffleDetailComponent implements OnInit, AfterViewInit {
                 this.deleting.set(false);
             }
         });
-    }
-
-    getStatusBadgeClass(status: string): string {
-        switch (status) {
-            case 'Draft': return 'bg-yellow-100 text-yellow-700';
-            case 'Active': return 'bg-green-100 text-green-700';
-            case 'Completed': return 'bg-pink-100 text-pink-700';
-            case 'Cancelled': return 'bg-gray-100 text-gray-700';
-            default: return 'bg-gray-100 text-gray-700';
-        }
-    }
-
-    getStatusLabel(status: string): string {
-        switch (status) {
-            case 'Draft': return '📝 Borrador';
-            case 'Active': return '🟢 Activo';
-            case 'Completed': return '🏆 Completado';
-            case 'Cancelled': return '🚫 Cancelado';
-            default: return status;
-        }
     }
 
     getDrawDate(dateStr: string): string {

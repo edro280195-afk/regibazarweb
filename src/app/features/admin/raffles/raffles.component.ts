@@ -1,297 +1,563 @@
-import { Component, inject, signal, OnInit, AfterViewInit } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  HostListener,
+  OnInit,
+  ViewChild,
+  computed,
+  inject,
+  signal
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import confetti from 'canvas-confetti';
+import { ApiService } from '../../../core/services/api.service';
 import { RaffleService } from '../../../core/services/raffle.service';
 import { ToastService } from '../../../core/services/toast.service';
-import { RaffleSummaryDto } from '../../../core/models';
-import { gsap } from 'gsap';
+import { ClientDto, RaffleCandidatePreviewDto } from '../../../core/models';
+import {
+  DrawnEntry,
+  MAX_GROUP_SIZE,
+  MAX_TANDAS_LIMIT,
+  MIN_GROUP_SIZE,
+  MIN_TANDAS_LIMIT,
+  WHEEL_IDS,
+  WheelId,
+  WheelParticipant,
+  buildPurchaseWheelGroups,
+  buildTandaWheelParticipants,
+  clampGroupSize,
+  clampMinTandas,
+  createEmptyDiscardedMap,
+  getRemainingParticipants,
+  loadPersistedSession,
+  savePersistedSession
+} from './roulette-session.util';
+import { RouletteWheelComponent, WheelAccent } from './roulette-wheel/roulette-wheel.component';
+
+interface WheelMeta {
+  id: WheelId;
+  label: string;
+  icon: string;
+  accent: WheelAccent;
+}
+
+interface WheelViewModel extends WheelMeta {
+  allParticipants: WheelParticipant[];
+  remainingParticipants: WheelParticipant[];
+  drawnEntries: DrawnEntry[];
+  totalCount: number;
+  remainingCount: number;
+  drawnCount: number;
+  loading: boolean;
+  error: string | null;
+}
+
+interface PendingReveal {
+  wheelId: WheelId;
+  wheelLabel: string;
+  entry: DrawnEntry;
+}
+
+const WHEEL_CATALOG: readonly WheelMeta[] = [
+  { id: 'group-1', label: 'Ruleta 1', icon: '👑', accent: 'pink' },
+  { id: 'group-2', label: 'Ruleta 2', icon: '💎', accent: 'rose' },
+  { id: 'group-3', label: 'Ruleta 3', icon: '🌸', accent: 'lilac' },
+  { id: 'tandas', label: 'Tandas', icon: '🎡', accent: 'tandas' }
+];
 
 @Component({
-    selector: 'app-raffles',
-    standalone: true,
-    imports: [CommonModule, FormsModule, RouterLink],
-    template: `
-        <div class="relative min-h-[80vh] overflow-hidden -m-4 lg:-m-8 p-4 lg:p-8">
-            <div class="absolute inset-0 pointer-events-none z-[-1] overflow-hidden">
-                <div class="absolute inset-0 bg-gradient-to-br from-pink-50/50 via-purple-50/50 to-rose-50/50"></div>
-                <div class="absolute top-[10%] left-[5%] text-6xl animate-pulse-slow blur-[1px]">🎉</div>
-                <div class="absolute top-[60%] right-[10%] text-5xl opacity-50">✨</div>
-                <div class="absolute top-[20%] right-[20%] text-4xl animate-float-delayed">🎀</div>
-                <div class="absolute top-[75%] left-[15%] text-5xl animate-bounce-slow blur-[1px]">💖</div>
-            </div>
-
-            <div class="space-y-6 relative z-10 max-w-7xl mx-auto">
-                <div class="flex flex-wrap items-center justify-between gap-6 animate-slide-down">
-                    <div>
-                        <h1 class="text-4xl font-black text-pink-900 font-display flex items-center gap-4">
-                            <span class="animate-wiggle inline-block drop-shadow-xl">✨</span>
-                            Centro de Sorteos
-                        </h1>
-                        <p class="text-pink-500 font-medium ml-1 mt-2 flex items-center gap-2">
-                            <span class="w-8 h-px bg-pink-200"></span>
-                            Gestiona y premia a tu comunidad con estilo
-                        </p>
-                    </div>
-                    <button routerLink="/admin/raffles/new" class="btn-coquette bg-gradient-to-r from-pink-500 to-rose-500 text-white px-8 py-3 rounded-full shadow-pink-200/50 shadow-2xl hover:scale-105 transition-all duration-300 font-black">
-                        <span>💖</span> Crear Nuevo Sorteo
-                    </button>
-                </div>
-
-                <!-- Quick Stats -->
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 animate-slide-up">
-                    <div class="card-coquette bg-white/40 backdrop-blur-md p-6 border-white/60 flex items-center gap-5 group hover:bg-pink-50/50 transition-colors">
-                        <div class="w-14 h-14 rounded-2xl bg-pink-100 flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">🎰</div>
-                        <div>
-                            <p class="text-xs font-bold text-pink-400 uppercase tracking-widest">Activos</p>
-                            <p class="text-2xl font-black text-pink-900">{{ activeCount() }} Sorteos</p>
-                        </div>
-                    </div>
-                    <div class="card-coquette bg-white/40 backdrop-blur-md p-6 border-white/60 flex items-center gap-5 group hover:bg-purple-50/50 transition-colors">
-                        <div class="w-14 h-14 rounded-2xl bg-purple-100 flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">👥</div>
-                        <div>
-                            <p class="text-xs font-bold text-purple-400 uppercase tracking-widest">Participantes</p>
-                            <p class="text-2xl font-black text-pink-900">{{ totalParticipants() }} Totales</p>
-                        </div>
-                    </div>
-                    <div class="card-coquette bg-white/40 backdrop-blur-md p-6 border-white/60 flex items-center gap-5 group hover:bg-rose-50/50 transition-colors">
-                        <div class="w-14 h-14 rounded-2xl bg-rose-100 flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">🏆</div>
-                        <div>
-                            <p class="text-xs font-bold text-rose-400 uppercase tracking-widest">Completados</p>
-                            <p class="text-2xl font-black text-pink-900">{{ completedCount() }} Exitosos</p>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="card-coquette bg-white/30 backdrop-blur-lg p-6 border-white/40 animate-slide-up delay-100">
-                    <div class="flex flex-wrap gap-6 items-end">
-                        <div class="flex-1 min-w-[300px] relative">
-                            <label class="label-coquette text-pink-800 font-bold mb-2 block">🔍 Filtrar por nombre</label>
-                            <div class="relative group">
-                                <span class="absolute left-4 top-1/2 -translate-y-1/2 text-pink-400 group-focus-within:text-pink-600 transition-colors">🔍</span>
-                                <input class="input-coquette pl-12 bg-white/50 border-white/50 focus:bg-white focus:ring-4 focus:ring-pink-200/50"
-                                       placeholder="Buscar sorteo..."
-                                       [(ngModel)]="searchQuery" (ngModelChange)="applyFilters()" />
-                            </div>
-                        </div>
-
-                        <div class="w-64">
-                            <label class="label-coquette text-pink-800 font-bold mb-2 block">📋 Estado Actual</label>
-                            <select class="input-coquette py-2 bg-white/50 border-white/50" [(ngModel)]="statusFilter" (change)="loadRaffles()">
-                                <option value="">🌈 Todos los estados</option>
-                                <option value="Draft">📝 Borradores</option>
-                                <option value="Active">🟢 Sorteos Activos</option>
-                                <option value="Completed">🏆 Finalizados</option>
-                                <option value="Cancelled">🚫 Cancelados</option>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-
-                @if (loading()) {
-                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                        @for (i of [1,2,3,4,5,6]; track i) {
-                            <div class="shimmer h-80 rounded-[2.5rem]"></div>
-                        }
-                    </div>
-                } @else {
-                    @if (filteredRaffles().length === 0) {
-                        <div class="card-coquette p-20 text-center animate-fade-in bg-white/20 border-dashed border-2 border-white/60">
-                            <div class="text-8xl mb-6 animate-bounce">🎀</div>
-                            <p class="text-3xl font-black text-pink-900">¿Lista para la magia?</p>
-                            <p class="text-pink-500 font-medium mt-3 max-w-md mx-auto">No encontramos sorteos que coincidan con tu búsqueda. Crea uno nuevo y sorprende a tus clientas.</p>
-                            <button routerLink="/admin/raffles/new" class="mt-8 btn-coquette btn-pink">Crear mi primer sorteo</button>
-                        </div>
-                    } @else {
-                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                            @for (raffle of filteredRaffles(); track raffle.id) {
-                                <div class="raffle-card card-coquette p-0 overflow-hidden bg-white/40 backdrop-blur-md border-white/60 hover:border-pink-300 hover:shadow-2xl hover:shadow-pink-200/50 transition-all duration-500 cursor-pointer group flex flex-col h-full relative"
-                                     [routerLink]="'/admin/raffles/' + raffle.id">
-                                    
-                                    <!-- Delete Button -->
-                                    <button (click)="deleteRaffle(raffle.id, $event)" 
-                                            class="absolute top-4 left-4 z-20 w-8 h-8 rounded-full bg-white/80 backdrop-blur-md border border-red-100 text-red-500 flex items-center justify-center shadow-lg hover:bg-red-500 hover:text-white transition-all duration-300 opacity-100 sm:opacity-0 group-hover:opacity-100">
-                                        <span class="text-sm">🗑️</span>
-                                    </button>
-
-                                    <div class="h-48 overflow-hidden relative shrink-0">
-                                        @if (raffle.imageUrl) {
-                                            <img [src]="raffle.imageUrl" [alt]="raffle.name"
-                                                 class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" />
-                                        } @else {
-                                            <div class="w-full h-full bg-gradient-to-br from-pink-200 via-rose-100 to-purple-200 flex items-center justify-center group-hover:rotate-3 transition-transform duration-500">
-                                                <span class="text-7xl drop-shadow-lg">🎁</span>
-                                            </div>
-                                        }
-                                        <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-60 group-hover:opacity-80 transition-opacity"></div>
-                                        <div class="absolute top-4 right-4">
-                                            <span class="text-[10px] font-black uppercase tracking-tighter px-3 py-1.5 rounded-full backdrop-blur-md shadow-lg"
-                                                  [class]="getStatusBadgeClass(raffle.status)">
-                                                {{ getStatusLabel(raffle.status) }}
-                                            </span>
-                                        </div>
-                                        <div class="absolute bottom-4 left-4 right-4">
-                                            <h3 class="text-white font-black text-xl drop-shadow-md truncate">{{ raffle.name }}</h3>
-                                            <p class="text-pink-100 text-[10px] font-bold uppercase tracking-widest mt-0.5">{{ getRaffleDate(raffle.raffleDate) }}</p>
-                                        </div>
-                                    </div>
-
-                                    <div class="p-6 space-y-5 flex-1 flex flex-col justify-between">
-                                        <div class="flex items-center justify-between">
-                                            <div class="flex items-center gap-2">
-                                                <div class="w-10 h-10 rounded-full bg-pink-100 flex items-center justify-center text-pink-600 font-bold border-2 border-white shadow-sm">
-                                                    👥
-                                                </div>
-                                                <div>
-                                                    <p class="text-[10px] font-bold text-pink-400 uppercase leading-none">Audiencia</p>
-                                                    <p class="text-sm font-black text-pink-900 leading-tight">{{ raffle.participantCount }} Participantes</p>
-                                                </div>
-                                            </div>
-                                            @if (raffle.winnerName) {
-                                                <div class="text-right">
-                                                    <p class="text-[10px] font-bold text-purple-400 uppercase leading-none">Ganadora</p>
-                                                    <p class="text-sm font-black text-purple-600 flex items-center gap-1 justify-end leading-tight">
-                                                        <span>🏆</span> {{ raffle.winnerName }}
-                                                    </p>
-                                                </div>
-                                            }
-                                        </div>
-
-                                        <div class="pt-4 border-t border-white/40 flex items-center justify-between text-[11px] font-bold text-pink-400 uppercase tracking-widest">
-                                            <div class="flex items-center gap-1.5">
-                                                <span class="text-lg animate-pulse">🎬</span>
-                                                {{ getAnimationLabel(raffle.animationType) }}
-                                            </div>
-                                            <span class="group-hover:translate-x-1 transition-transform">Ver detalle →</span>
-                                        </div>
-                                    </div>
-                                </div>
-                            }
-                        </div>
-                    }
-                }
-            </div>
-        </div>
-    `
+  selector: 'app-raffles',
+  standalone: true,
+  imports: [CommonModule, FormsModule, RouletteWheelComponent],
+  templateUrl: './raffles.component.html',
+  styleUrl: './raffles.component.css',
+  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class RafflesComponent implements OnInit {
-    private readonly raffleService = inject(RaffleService);
-    private readonly toast = inject(ToastService);
-    private readonly router = inject(Router);
+  private readonly api = inject(ApiService);
+  private readonly raffleService = inject(RaffleService);
+  private readonly toast = inject(ToastService);
 
-    raffles = signal<RaffleSummaryDto[]>([]);
-    loading = signal(true);
-    searchQuery = signal('');
-    statusFilter = signal('');
+  readonly minGroupSize = MIN_GROUP_SIZE;
+  readonly maxGroupSize = MAX_GROUP_SIZE;
+  readonly minTandasLimit = MIN_TANDAS_LIMIT;
+  readonly maxTandasLimit = MAX_TANDAS_LIMIT;
+  readonly groupSizePresets = [15, 20, 25, 30];
 
-    filteredRaffles = signal<RaffleSummaryDto[]>([]);
+  @ViewChild('mainWheel') private mainWheel?: RouletteWheelComponent;
+  @ViewChild('liveWheel') private liveWheel?: RouletteWheelComponent;
 
-    activeCount = signal(0);
-    totalParticipants = signal(0);
-    completedCount = signal(0);
+  // Datos crudos desde servidor
+  private readonly allClients = signal<ClientDto[]>([]);
+  private readonly tandaCandidates = signal<RaffleCandidatePreviewDto[]>([]);
 
-    ngOnInit() {
-        this.loadRaffles();
+  readonly loadingClients = signal(true);
+  readonly loadingTandas = signal(true);
+  readonly clientsError = signal<string | null>(null);
+  readonly tandasError = signal<string | null>(null);
+
+  // Estado persistido en localStorage
+  readonly activeWheelId = signal<WheelId>('group-1');
+  readonly groupSize = signal<number>(20);
+  readonly minTandas = signal<number>(2);
+  readonly soundEnabled = signal<boolean>(true);
+  readonly discardedByWheel = signal<Record<WheelId, DrawnEntry[]>>(createEmptyDiscardedMap());
+
+  // Estado de interfaz
+  readonly settingsOpen = signal(false);
+  readonly rosterTab = signal<'drawn' | 'remaining'>('drawn');
+  readonly rosterSearch = signal('');
+  readonly isSpinning = signal(false);
+  readonly liveMode = signal(false);
+  readonly liveDrawnOpen = signal(false);
+  readonly pendingReveal = signal<PendingReveal | null>(null);
+
+  readonly loadingInitial = computed(
+    () => this.loadingClients() && this.allClients().length === 0
+  );
+
+  private readonly purchaseGroups = computed(() =>
+    buildPurchaseWheelGroups(this.allClients(), this.groupSize())
+  );
+
+  private readonly tandaParticipants = computed(() =>
+    buildTandaWheelParticipants(this.tandaCandidates())
+  );
+
+  readonly wheels = computed<WheelViewModel[]>(() => {
+    const groups = this.purchaseGroups();
+    const tandaList = this.tandaParticipants();
+    const discardedMap = this.discardedByWheel();
+
+    return WHEEL_CATALOG.map(meta => {
+      const allParticipants = meta.id === 'tandas' ? tandaList : groups[meta.id];
+      const drawnEntries = discardedMap[meta.id] ?? [];
+      const remainingParticipants = getRemainingParticipants(allParticipants, drawnEntries);
+
+      return {
+        ...meta,
+        allParticipants,
+        remainingParticipants,
+        drawnEntries,
+        totalCount: allParticipants.length,
+        remainingCount: remainingParticipants.length,
+        drawnCount: drawnEntries.length,
+        loading: meta.id === 'tandas' ? this.loadingTandas() : this.loadingClients(),
+        error: meta.id === 'tandas' ? this.tandasError() : this.clientsError()
+      };
+    });
+  });
+
+  readonly activeWheel = computed<WheelViewModel>(() => {
+    const id = this.activeWheelId();
+    return this.wheels().find(w => w.id === id) ?? this.wheels()[0];
+  });
+
+  readonly nextWheel = computed<WheelViewModel | null>(() => {
+    const idx = WHEEL_IDS.indexOf(this.activeWheelId());
+    if (idx < 0 || idx >= WHEEL_IDS.length - 1) return null;
+    const nextId = WHEEL_IDS[idx + 1];
+    return this.wheels().find(w => w.id === nextId) ?? null;
+  });
+
+  /**
+   * Mantiene visible el gajo recién premiado detrás del modal de celebración hasta pulsar "Continuar",
+   * aunque el descarte ya se guardó en localStorage al instante de detenerse.
+   */
+  readonly wheelDisplayParticipants = computed<WheelParticipant[]>(() => {
+    const wheel = this.activeWheel();
+    const reveal = this.pendingReveal();
+    if (!reveal || reveal.wheelId !== wheel.id) {
+      return wheel.remainingParticipants;
     }
 
-    ngAfterViewInit() {
-        this.animateCards();
-    }
+    const alreadyIncluded = wheel.remainingParticipants.some(
+      p => p.clientId === reveal.entry.clientId
+    );
+    if (alreadyIncluded) return wheel.remainingParticipants;
 
-    animateCards() {
-        setTimeout(() => {
-            gsap.from('.raffle-card', {
-                y: 60,
-                opacity: 0,
-                duration: 0.8,
-                stagger: 0.1,
-                ease: 'back.out(1.5)',
-                clearProps: 'all'
-            });
-        }, 100);
-    }
+    const discardedWithoutReveal = wheel.drawnEntries.filter(
+      e => e.clientId !== reveal.entry.clientId
+    );
+    return getRemainingParticipants(wheel.allParticipants, discardedWithoutReveal);
+  });
 
-    loadRaffles() {
-        this.loading.set(true);
-        const status = this.statusFilter();
-        this.raffleService.getRaffles(status || undefined).subscribe({
-            next: (data) => {
-                this.raffles.set(data);
-                this.updateStats(data);
-                this.applyFilters();
-                this.loading.set(false);
-                this.animateCards();
-            },
-            error: (err) => {
-                this.toast.error('Error al cargar sorteos');
-                this.loading.set(false);
-            }
+  readonly activeDrawnReversed = computed(() => {
+    const list = this.activeWheel().drawnEntries;
+    return list
+      .map((entry, idx) => ({ entry, order: idx + 1 }))
+      .reverse();
+  });
+
+  readonly filteredRemainingParticipants = computed(() => {
+    const query = this.rosterSearch().trim().toLowerCase();
+    const list = this.activeWheel().remainingParticipants;
+    if (!query) return list;
+    return list.filter(person => person.name.toLowerCase().includes(query));
+  });
+
+  readonly totalDiscardedCount = computed(() =>
+    WHEEL_IDS.reduce((sum, id) => sum + (this.discardedByWheel()[id]?.length ?? 0), 0)
+  );
+
+  ngOnInit(): void {
+    this.restoreSession();
+    this.loadClients();
+    this.loadTandaCandidates();
+  }
+
+  @HostListener('window:keydown.escape')
+  onEscapeKey(): void {
+    if (this.pendingReveal()) {
+      this.confirmReveal();
+      return;
+    }
+    if (this.liveMode() && !this.isSpinning()) {
+      this.exitLiveMode();
+    }
+  }
+
+  @HostListener('document:fullscreenchange')
+  onFullscreenChange(): void {
+    if (typeof document === 'undefined') return;
+    if (!document.fullscreenElement && this.liveMode() && this.enteredNativeFullscreen) {
+      this.enteredNativeFullscreen = false;
+      this.liveMode.set(false);
+    }
+  }
+
+  private enteredNativeFullscreen = false;
+
+  // ── Carga de datos ──
+
+  private loadClients(): void {
+    this.loadingClients.set(true);
+    this.clientsError.set(null);
+    this.api.getClients().subscribe({
+      next: clients => {
+        this.allClients.set(clients);
+        this.loadingClients.set(false);
+      },
+      error: () => {
+        this.clientsError.set('Revisa tu conexión e intenta nuevamente.');
+        this.loadingClients.set(false);
+      }
+    });
+  }
+
+  private loadTandaCandidates(): void {
+    this.loadingTandas.set(true);
+    this.tandasError.set(null);
+    this.raffleService
+      .getTandaCandidates({
+        minTandas: this.minTandas(),
+        useWeightedRandom: false
+      })
+      .subscribe({
+        next: res => {
+          this.tandaCandidates.set(res.candidates ?? []);
+          this.loadingTandas.set(false);
+        },
+        error: () => {
+          this.tandasError.set('No se pudo consultar la lista de tandas.');
+          this.loadingTandas.set(false);
+        }
+      });
+  }
+
+  refreshAllData(): void {
+    if (this.isSpinning()) return;
+    this.loadClients();
+    this.loadTandaCandidates();
+    this.toast.info('Actualizando listas...');
+  }
+
+  retryActiveWheelLoad(): void {
+    if (this.activeWheelId() === 'tandas') {
+      this.loadTandaCandidates();
+    } else {
+      this.loadClients();
+    }
+  }
+
+  // ── Navegación entre las 4 ruletas ──
+
+  selectWheel(id: WheelId): void {
+    if (this.isSpinning() || this.activeWheelId() === id) return;
+    this.pendingReveal.set(null);
+    this.activeWheelId.set(id);
+    this.rosterSearch.set('');
+    this.persistSession();
+  }
+
+  toggleSettings(): void {
+    this.settingsOpen.update(open => !open);
+  }
+
+  toggleSound(): void {
+    this.soundEnabled.update(on => !on);
+    this.persistSession();
+  }
+
+  // ── Ajustes de N y mínimo de tandas ──
+
+  adjustGroupSize(delta: number): void {
+    this.setGroupSize(this.groupSize() + delta);
+  }
+
+  onGroupSizeChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.setGroupSize(Number(input.value));
+    input.value = String(this.groupSize());
+  }
+
+  setGroupSize(nextValue: number): void {
+    if (this.isSpinning()) return;
+    const clamped = clampGroupSize(nextValue);
+    if (clamped === this.groupSize()) return;
+    this.groupSize.set(clamped);
+    this.persistSession();
+  }
+
+  adjustMinTandas(delta: number): void {
+    this.setMinTandas(this.minTandas() + delta);
+  }
+
+  onMinTandasChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.setMinTandas(Number(input.value));
+    input.value = String(this.minTandas());
+  }
+
+  private setMinTandas(nextValue: number): void {
+    if (this.isSpinning()) return;
+    const clamped = clampMinTandas(nextValue);
+    if (clamped === this.minTandas()) return;
+    this.minTandas.set(clamped);
+    this.persistSession();
+    this.loadTandaCandidates();
+  }
+
+  // ── Giro, revelación y descarte automático ──
+
+  triggerSpin(): void {
+    if (this.isSpinning() || this.pendingReveal()) return;
+    const wheelComp = this.liveMode() ? this.liveWheel : this.mainWheel;
+    wheelComp?.spin();
+  }
+
+  onSpinStateChange(spinning: boolean): void {
+    this.isSpinning.set(spinning);
+  }
+
+  onWinnerLanded(winner: WheelParticipant): void {
+    const wheel = this.activeWheel();
+    const entry: DrawnEntry = {
+      clientId: winner.clientId,
+      name: winner.name,
+      drawnAt: new Date().toISOString()
+    };
+
+    // Descartar inmediatamente y guardar en localStorage para no perder avance si recarga
+    this.discardedByWheel.update(map => {
+      const current = map[wheel.id] ?? [];
+      if (current.some(item => item.clientId === entry.clientId)) {
+        return map;
+      }
+      return {
+        ...map,
+        [wheel.id]: [...current, entry]
+      };
+    });
+    this.persistSession();
+
+    this.pendingReveal.set({
+      wheelId: wheel.id,
+      wheelLabel: wheel.label,
+      entry
+    });
+
+    this.fireConfetti();
+  }
+
+  confirmReveal(): void {
+    this.pendingReveal.set(null);
+    this.mainWheel?.clearHighlight();
+    this.liveWheel?.clearHighlight();
+  }
+
+  undoReveal(): void {
+    const reveal = this.pendingReveal();
+    if (!reveal) return;
+    this.restoreParticipant(reveal.wheelId, reveal.entry.clientId, false);
+    this.pendingReveal.set(null);
+    this.mainWheel?.clearHighlight();
+    this.liveWheel?.clearHighlight();
+    this.toast.info(`${reveal.entry.name} volvió a la ruleta`);
+  }
+
+  restoreParticipant(wheelId: WheelId, clientId: number, notify: boolean = true): void {
+    if (this.isSpinning()) return;
+    let restoredName = '';
+
+    this.discardedByWheel.update(map => {
+      const current = map[wheelId] ?? [];
+      const found = current.find(item => item.clientId === clientId);
+      if (found) restoredName = found.name;
+      return {
+        ...map,
+        [wheelId]: current.filter(item => item.clientId !== clientId)
+      };
+    });
+    this.persistSession();
+
+    if (notify && restoredName) {
+      this.toast.info(`${restoredName} volvió a la ruleta`);
+    }
+  }
+
+  discardManually(wheelId: WheelId, participant: WheelParticipant): void {
+    if (this.isSpinning()) return;
+    const entry: DrawnEntry = {
+      clientId: participant.clientId,
+      name: participant.name,
+      drawnAt: new Date().toISOString()
+    };
+
+    this.discardedByWheel.update(map => {
+      const current = map[wheelId] ?? [];
+      if (current.some(item => item.clientId === entry.clientId)) return map;
+      return {
+        ...map,
+        [wheelId]: [...current, entry]
+      };
+    });
+    this.persistSession();
+  }
+
+  resetWheel(wheelId: WheelId): void {
+    if (this.isSpinning()) return;
+    const label = WHEEL_CATALOG.find(w => w.id === wheelId)?.label ?? 'esta ruleta';
+    if (!confirm(`¿Reiniciar ${label} y volver a poner todos sus nombres en la rueda?`)) return;
+
+    this.pendingReveal.set(null);
+    this.discardedByWheel.update(map => ({
+      ...map,
+      [wheelId]: []
+    }));
+    this.persistSession();
+    this.toast.success(`${label} reiniciada ✨`);
+  }
+
+  resetAllWheels(): void {
+    if (this.isSpinning()) return;
+    if (!confirm('¿Reiniciar las 4 ruletas y devolver todos los nombres?')) return;
+
+    this.pendingReveal.set(null);
+    this.discardedByWheel.set(createEmptyDiscardedMap());
+    this.persistSession();
+    this.toast.success('Todas las ruletas reiniciadas ✨');
+  }
+
+  // ── Modo Pantalla Live ──
+
+  enterLiveMode(): void {
+    if (this.isSpinning()) return;
+    this.liveDrawnOpen.set(false);
+    this.liveMode.set(true);
+
+    if (typeof document !== 'undefined' && document.documentElement.requestFullscreen) {
+      document.documentElement
+        .requestFullscreen()
+        .then(() => {
+          this.enteredNativeFullscreen = true;
+        })
+        .catch(() => {
+          this.enteredNativeFullscreen = false;
         });
     }
+  }
 
-    updateStats(data: RaffleSummaryDto[]) {
-        this.activeCount.set(data.filter(r => r.status === 'Active').length);
-        this.totalParticipants.set(data.reduce((acc, curr) => acc + curr.participantCount, 0));
-        this.completedCount.set(data.filter(r => r.status === 'Completed').length);
+  exitLiveMode(): void {
+    if (this.isSpinning()) return;
+    this.liveMode.set(false);
+    this.liveDrawnOpen.set(false);
+
+    if (typeof document !== 'undefined' && document.fullscreenElement && document.exitFullscreen) {
+      this.enteredNativeFullscreen = false;
+      void document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  // ── Persistencia en localStorage ──
+
+  private getBrowserStorage(): Storage | null {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private restoreSession(): void {
+    const saved = loadPersistedSession(this.getBrowserStorage());
+    this.activeWheelId.set(saved.activeWheelId);
+    this.groupSize.set(saved.groupSize);
+    this.minTandas.set(saved.minTandas);
+    this.soundEnabled.set(saved.soundEnabled);
+    this.discardedByWheel.set(saved.discardedByWheel);
+  }
+
+  private persistSession(): void {
+    savePersistedSession(this.getBrowserStorage(), {
+      version: 1,
+      activeWheelId: this.activeWheelId(),
+      groupSize: this.groupSize(),
+      minTandas: this.minTandas(),
+      soundEnabled: this.soundEnabled(),
+      discardedByWheel: this.discardedByWheel(),
+      updatedAt: new Date().toISOString()
+    });
+  }
+
+  // ── Confeti coquette ──
+
+  private fireConfetti(): void {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
     }
 
-    applyFilters() {
-        let result = this.raffles();
-        const search = this.searchQuery().toLowerCase();
-        if (search) {
-            result = result.filter(r => r.name.toLowerCase().includes(search));
-        }
-        this.filteredRaffles.set(result);
-    }
+    const colors = ['#ff5fa2', '#ec4899', '#c084fc', '#ffcf56', '#ffffff'];
+    confetti({
+      particleCount: 95,
+      spread: 75,
+      origin: { y: 0.58 },
+      colors,
+      zIndex: 260
+    });
 
-    deleteRaffle(id: string, event: Event) {
-        event.preventDefault();
-        event.stopPropagation();
-        
-        if (confirm('¿Estás segura de que deseas eliminar este sorteo? Esta acción no se puede deshacer.')) {
-            this.raffleService.deleteRaffle(id).subscribe({
-                next: () => {
-                    this.toast.success('Sorteo eliminado con éxito');
-                    this.loadRaffles();
-                },
-                error: () => {
-                    this.toast.error('Error al eliminar el sorteo');
-                }
-            });
-        }
-    }
-
-    getStatusBadgeClass(status: string): string {
-        switch (status) {
-            case 'Draft': return 'bg-yellow-100 text-yellow-700 border border-yellow-200';
-            case 'Active': return 'bg-green-100 text-green-700 border border-green-200';
-            case 'Completed': return 'bg-purple-100 text-purple-700 border border-purple-200';
-            case 'Cancelled': return 'bg-gray-100 text-gray-700 border border-gray-200';
-            default: return 'bg-gray-100 text-gray-700 border border-gray-200';
-        }
-    }
-
-    getStatusLabel(status: string): string {
-        switch (status) {
-            case 'Draft': return '📝 Borrador';
-            case 'Active': return '🟢 Activo';
-            case 'Completed': return '🏆 Completado';
-            case 'Cancelled': return '🚫 Cancelado';
-            default: return status;
-        }
-    }
-
-    getRaffleDate(dateStr: string): string {
-        const date = new Date(dateStr);
-        return date.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
-    }
-
-    getAnimationLabel(type: string): string {
-        switch (type) {
-            case 'roulette': return 'Ruleta giratoria';
-            case 'slot': return 'Slot machine';
-            case 'confetti': return 'Confetti';
-            default: return type;
-        }
-    }
+    window.setTimeout(() => {
+      confetti({
+        particleCount: 55,
+        angle: 60,
+        spread: 55,
+        origin: { x: 0.08, y: 0.65 },
+        colors,
+        zIndex: 260
+      });
+      confetti({
+        particleCount: 55,
+        angle: 120,
+        spread: 55,
+        origin: { x: 0.92, y: 0.65 },
+        colors,
+        zIndex: 260
+      });
+    }, 220);
+  }
 }
