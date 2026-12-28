@@ -33,6 +33,31 @@ export const MAX_TANDAS_LIMIT = 20;
 
 export const WHEEL_IDS: readonly WheelId[] = ['group-1', 'group-2', 'group-3', 'tandas'];
 
+const EXCLUDED_CLIENT_IDS = new Set<number>([220, 130, 116, 143, 370]);
+const EXCLUDED_NORMALIZED_NAMES = new Set<string>([
+  'bella lira',
+  'diana cordova',
+  'karla martinez',
+  'jf flores',
+  'edith mendoza'
+]);
+
+export function normalizeParticipantName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+export function isExcludedFromRoulettes(clientId: number, name: string): boolean {
+  return (
+    EXCLUDED_CLIENT_IDS.has(clientId) ||
+    EXCLUDED_NORMALIZED_NAMES.has(normalizeParticipantName(name))
+  );
+}
+
 export const TAU = Math.PI * 2;
 export const POINTER_ANGLE = -Math.PI / 2; // 12 en punto
 
@@ -83,7 +108,12 @@ export function buildPurchaseWheelGroups(
     .filter(client => {
       const tag = (client.tag ?? '').trim().toLowerCase();
       const name = (client.name ?? '').trim();
-      return tag !== 'blacklist' && name.length > 0 && Number(client.totalSpent) > 0;
+      return (
+        tag !== 'blacklist' &&
+        name.length > 0 &&
+        Number(client.totalSpent) > 0 &&
+        !isExcludedFromRoulettes(client.id, name)
+      );
     })
     .sort((a, b) => {
       const spentDiff = Number(b.totalSpent || 0) - Number(a.totalSpent || 0);
@@ -115,7 +145,9 @@ export function buildTandaWheelParticipants(
 
   for (const candidate of candidates) {
     const name = (candidate.name ?? '').trim();
-    if (!name || seen.has(candidate.clientId)) continue;
+    if (!name || seen.has(candidate.clientId) || isExcludedFromRoulettes(candidate.clientId, name)) {
+      continue;
+    }
     seen.add(candidate.clientId);
     result.push({
       clientId: candidate.clientId,

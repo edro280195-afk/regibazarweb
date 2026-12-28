@@ -56,6 +56,35 @@ describe('roulette-session.util', () => {
     expect(allIds).not.toContain(998);
   });
 
+  it('excluye a las 5 clientas indicadas (sin importar mayúsculas ni acentos) manteniendo grupos completos de 20', () => {
+    const clients: ClientDto[] = [
+      makeClient(220, 9000, { name: 'Bella lira' }),
+      makeClient(130, 8900, { name: 'Diana Córdova' }),
+      makeClient(116, 8800, { name: 'Karla Martinez' }),
+      makeClient(143, 8700, { name: 'JF Flores' }),
+      makeClient(370, 8600, { name: 'Edith Mendoza' }),
+      makeClient(9001, 8500, { name: '  diana   cordova ' }),
+      ...Array.from({ length: 65 }, (_, i) => makeClient(1000 + i, (i + 1) * 100))
+    ];
+
+    const groups = buildPurchaseWheelGroups(clients, 20);
+    expect(groups['group-1']).toHaveLength(20);
+    expect(groups['group-2']).toHaveLength(20);
+    expect(groups['group-3']).toHaveLength(20);
+
+    const allIds = [...groups['group-1'], ...groups['group-2'], ...groups['group-3']].map(p => p.clientId);
+    for (const excludedId of [220, 130, 116, 143, 370, 9001]) {
+      expect(allIds).not.toContain(excludedId);
+    }
+
+    const tandaFiltered = buildTandaWheelParticipants([
+      { clientId: 220, name: 'Bella lira', qualifyingCount: 3, totalSpots: 3, totalSpent: 0, tickets: 1, tandaNames: [] },
+      { clientId: 130, name: 'Diana Córdova', qualifyingCount: 2, totalSpots: 2, totalSpent: 0, tickets: 1, tandaNames: [] },
+      { clientId: 10, name: 'Saldaña Maru', qualifyingCount: 6, totalSpots: 6, totalSpent: 0, tickets: 1, tandaNames: [] }
+    ]);
+    expect(tandaFiltered).toEqual([{ clientId: 10, name: 'Saldaña Maru' }]);
+  });
+
   it('soporta cambiar N (tamaño por grupo)', () => {
     const clients = Array.from({ length: 40 }, (_, i) => makeClient(i + 1, (i + 1) * 50));
     const groups = buildPurchaseWheelGroups(clients, 10);
