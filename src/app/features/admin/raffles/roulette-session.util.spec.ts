@@ -47,14 +47,34 @@ describe('roulette-session.util', () => {
     expect(groups['group-2'][0].clientId).toBe(45);
     expect(groups['group-2'][19].clientId).toBe(26);
 
-    // Grupo 3: id 25 hasta 6
+    // Grupo 3: inicia en id 25 y mantiene 20 lugares con Samara Ramirez en el último cupo
     expect(groups['group-3'][0].clientId).toBe(25);
-    expect(groups['group-3'][19].clientId).toBe(6);
+    expect(groups['group-3'][19]).toEqual({ clientId: 457, name: 'Samara Ramirez' });
 
     // Ni Blacklist ni gasto 0 entran en ningún grupo
     const allIds = [...groups['group-1'], ...groups['group-2'], ...groups['group-3']].map(p => p.clientId);
     expect(allIds).not.toContain(999);
     expect(allIds).not.toContain(998);
+  });
+
+  it('reemplaza a Ema Xala por Samara Ramirez en Ruleta 3 aunque Samara tenga gasto 0', () => {
+    const clients: ClientDto[] = [
+      ...Array.from({ length: 59 }, (_, i) => makeClient(1000 + i, (70 - i) * 100)),
+      makeClient(384, 500, { name: 'Ema Xala' }),
+      makeClient(2000, 400, { name: 'Clienta 61' }),
+      makeClient(457, 0, { name: 'Samara ramirez' })
+    ];
+
+    const groups = buildPurchaseWheelGroups(clients, 20);
+
+    expect(groups['group-1']).toHaveLength(20);
+    expect(groups['group-2']).toHaveLength(20);
+    expect(groups['group-3']).toHaveLength(20);
+
+    const allIds = [...groups['group-1'], ...groups['group-2'], ...groups['group-3']].map(p => p.clientId);
+    expect(allIds).not.toContain(384);
+    expect(groups['group-3'].some(p => p.clientId === 457 && p.name === 'Samara Ramirez')).toBe(true);
+    expect(groups['group-3'].filter(p => p.clientId === 457)).toHaveLength(1);
   });
 
   it('excluye a las 5 clientas indicadas (sin importar mayúsculas ni acentos) manteniendo grupos completos de 20', () => {

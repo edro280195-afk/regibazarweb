@@ -33,14 +33,19 @@ export const MAX_TANDAS_LIMIT = 20;
 
 export const WHEEL_IDS: readonly WheelId[] = ['group-1', 'group-2', 'group-3', 'tandas'];
 
-const EXCLUDED_CLIENT_IDS = new Set<number>([220, 130, 116, 143, 370]);
+const EXCLUDED_CLIENT_IDS = new Set<number>([220, 130, 116, 143, 370, 384]);
 const EXCLUDED_NORMALIZED_NAMES = new Set<string>([
   'bella lira',
   'diana cordova',
   'karla martinez',
   'jf flores',
-  'edith mendoza'
+  'edith mendoza',
+  'ema xala'
 ]);
+
+const GROUP_3_PINNED_PARTICIPANTS: readonly WheelParticipant[] = [
+  { clientId: 457, name: 'Samara Ramirez' }
+];
 
 export function normalizeParticipantName(name: string): string {
   return name
@@ -127,10 +132,32 @@ export function buildPurchaseWheelGroups(
       name: client.name.trim()
     }));
 
+  const group1 = ranked.slice(0, size);
+  const group2 = ranked.slice(size, size * 2);
+  const group3 = ranked.slice(size * 2, size * 3);
+
+  if (clients.length > 0 && group3.length > 0) {
+    const presentIds = new Set<number>([
+      ...group1.map(p => p.clientId),
+      ...group2.map(p => p.clientId),
+      ...group3.map(p => p.clientId)
+    ]);
+
+    for (const pinned of GROUP_3_PINNED_PARTICIPANTS) {
+      if (presentIds.has(pinned.clientId)) continue;
+      if (group3.length >= size) {
+        group3[size - 1] = pinned;
+      } else {
+        group3.push(pinned);
+      }
+      presentIds.add(pinned.clientId);
+    }
+  }
+
   return {
-    'group-1': ranked.slice(0, size),
-    'group-2': ranked.slice(size, size * 2),
-    'group-3': ranked.slice(size * 2, size * 3)
+    'group-1': group1,
+    'group-2': group2,
+    'group-3': group3
   };
 }
 
